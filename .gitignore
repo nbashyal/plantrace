@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.env.*
+*.log
+*.dump
+*.backup
+
+# Local discovery notes
+/discovery.md
+/queries.md
+/schema.md

@@ -1,0 +1,30 @@
+name: plantrace-baseline
+
+services:
+  db:
+    image: postgres:16-alpine
+    network_mode: none
+    environment:
+      POSTGRES_USER: plantrace
+      POSTGRES_DB: plantrace
+      # The Linux container supplies a random password at initialization.
+      # Local psql uses the container's Unix socket.
+      POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
+    volumes:
+      - baseline:/var/lib/postgresql/data
+      - type: bind
+        source: ./data/baseline.sql
+        target: /docker-entrypoint-initdb.d/10-baseline.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # The temporary initialization server only accepts Unix sockets.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "plantrace", "-d", "plantrace"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  baseline:
+    name: plantrace_baseline
