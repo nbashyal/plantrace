@@ -1,6 +1,19 @@
 name: plantrace-baseline
 
 services:
+  api:
+    build: .
+    depends_on: [db]
+    ports:
+      - "127.0.0.1:8010:8010"
+    volumes:
+      - socket:/var/run/postgresql:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8010/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   db:
     image: postgres:16-alpine
     network_mode: none
@@ -12,6 +25,7 @@ services:
       POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
     volumes:
       - baseline:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
       - type: bind
         source: ./data/baseline.sql
         target: /docker-entrypoint-initdb.d/10-baseline.sql
@@ -28,3 +42,4 @@ services:
 volumes:
   baseline:
     name: plantrace_baseline
+  socket:

@@ -4,6 +4,10 @@
 *.log
 *.dump
 *.backup
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
 
 # Local discovery notes
 /discovery.md
