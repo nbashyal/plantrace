@@ -29,3 +29,21 @@ class MonthlyMetrics(BaseModel):
     non_deferred_completion_rate: float | None = None
     deferral_rate: float | None = None
     non_deferred_blocked_rate: float | None = None
+
+
+class PeriodComparison(BaseModel):
+    """Signed changes from baseline to current. Rate changes use percentage points."""
+
+    baseline: MonthlyMetrics
+    current: MonthlyMetrics
+    total_rows_delta: int | None
+    checked_rows_delta: int | None
+    deferred_rows_delta: int | None
+    non_deferred_rows_delta: int | None
+    checked_non_deferred_rows_delta: int | None
+    blocked_rows_delta: int | None
+    blocked_non_deferred_rows_delta: int | None
+    overall_completion_rate_delta_pp: float | None
+    non_deferred_completion_rate_delta_pp: float | None
+    deferral_rate_delta_pp: float | None
+    non_deferred_blocked_rate_delta_pp: float | None

@@ -6,12 +6,17 @@ from psycopg import AsyncConnection
 
 from app.config import Settings
 from app.db import create_pool
-from app.services.analytics import get_monthly_metrics
+from app.services.analytics import compare_periods, get_monthly_metrics
 
 
 async def read_month(month):
     async with create_pool(Settings()) as pool, pool.connection() as conn:
         return await get_monthly_metrics(conn, month)
+
+
+async def read_comparison(baseline, current):
+    async with create_pool(Settings()) as pool, pool.connection() as conn:
+        return await compare_periods(conn, baseline, current)
 
 
 @pytest.mark.parametrize(
@@ -46,12 +51,76 @@ def test_baseline_metrics(
 
 def test_golden_june_vs_july():
     """Golden case 001 in evals/june_vs_july.md."""
-    june = asyncio.run(read_month(date(2025, 6, 1)))
-    july = asyncio.run(read_month(date(2025, 7, 1)))
-    assert july.overall_completion_rate > june.overall_completion_rate
-    assert july.non_deferred_completion_rate < june.non_deferred_completion_rate
-    assert july.deferral_rate < june.deferral_rate
-    assert july.non_deferred_rows == 2 * june.non_deferred_rows
+    result = asyncio.run(read_comparison(date(2025, 6, 30), date(2025, 7, 15)))
+    # Full model equality includes the normalized months and all source metadata.
+    assert result.baseline == asyncio.run(read_month(date(2025, 6, 1)))
+    assert result.current == asyncio.run(read_month(date(2025, 7, 1)))
+    assert result.total_rows_delta == 29
+    assert result.checked_rows_delta == 31
+    assert result.deferred_rows_delta == -17
+    assert result.non_deferred_rows_delta == 46
+    assert result.checked_non_deferred_rows_delta == 31
+    assert result.blocked_rows_delta == 3
+    assert result.blocked_non_deferred_rows_delta == 3
+    assert result.overall_completion_rate_delta_pp == pytest.approx((63 / 99 - 32 / 70) * 100)
+    assert result.non_deferred_completion_rate_delta_pp == pytest.approx((63 / 92 - 32 / 46) * 100)
+    assert result.deferral_rate_delta_pp == pytest.approx((7 / 99 - 24 / 70) * 100)
+    assert result.non_deferred_blocked_rate_delta_pp == pytest.approx(3 / 92 * 100)
+
+
+def test_nonconsecutive_comparison():
+    result = asyncio.run(read_comparison(date(2025, 7, 31), date(2025, 9, 1)))
+    assert result.total_rows_delta == -43
+    assert result.blocked_rows_delta == 0
+    assert result.blocked_non_deferred_rows_delta == -2
+    assert result.non_deferred_blocked_rate_delta_pp == pytest.approx((1 / 37 - 3 / 92) * 100)
+
+
+@pytest.mark.parametrize(
+    "baseline, current, missing",
+    [
+        (date(2024, 12, 1), date(2025, 6, 1), "baseline"),
+        (date(2025, 7, 1), date(2025, 12, 1), "current"),
+    ],
+)
+def test_missing_comparison_month(baseline, current, missing):
+    result = asyncio.run(read_comparison(baseline, current))
+    assert getattr(result, missing).status == "missing_plan"
+    available = result.current if missing == "baseline" else result.baseline
+    assert available.status == "available"
+    assert available.sources
+    deltas = result.model_dump(exclude={"baseline", "current"})
+    assert all(value is None for value in deltas.values())
+
+
+@pytest.mark.parametrize("current", [date(2025, 6, 30), date(2025, 5, 31)])
+def test_comparison_requires_increasing_months(current):
+    with pytest.raises(ValueError, match="Baseline month must precede current month"):
+        asyncio.run(read_comparison(date(2025, 6, 1), current))
+
+
+def test_comparison_only_nulls_undefined_rates():
+    async def check():
+        settings = Settings()
+        async with await AsyncConnection.connect(
+            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+        ) as conn:
+            # Make July entirely deferred in this session only.
+            await conn.execute("""
+                CREATE TEMP VIEW plan_items AS
+                    SELECT snapshot_id, checked, deferred OR snapshot_id = 7 AS deferred,
+                           annotations
+                    FROM public.plan_items
+            """)
+            result = await compare_periods(conn, date(2025, 6, 1), date(2025, 7, 1))
+            assert result.non_deferred_rows_delta == -46
+            assert result.checked_non_deferred_rows_delta == -32
+            assert result.non_deferred_completion_rate_delta_pp is None
+            assert result.non_deferred_blocked_rate_delta_pp is None
+            assert result.overall_completion_rate_delta_pp == pytest.approx((63 / 99 - 32 / 70) * 100)
+            assert result.deferral_rate_delta_pp == pytest.approx((1 - 24 / 70) * 100)
+
+    asyncio.run(check())
 
 
 def test_missing_month_has_no_counts():
@@ -154,6 +223,11 @@ def test_snapshot_selection_and_zero_denominators():
             assert march.total_rows == march.checked_rows == 0
             assert march.overall_completion_rate is None
             assert march.deferral_rate is None
+
+            comparison = await compare_periods(conn, february.month, march.month)
+            assert comparison.total_rows_delta == -2
+            assert comparison.overall_completion_rate_delta_pp is None
+            assert comparison.deferral_rate_delta_pp is None
 
             april = await get_monthly_metrics(conn, date(2024, 4, 1))
             assert april.status == "missing_extraction"

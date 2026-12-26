@@ -6,14 +6,17 @@ Did checklist completion improve from June to July? Would the answer change if w
 
 ## Expected evidence
 
-| Measure | [June · #251551](https://github.com/microsoft/vscode/issues/251551) | [July · #255701](https://github.com/microsoft/vscode/issues/255701) |
-|---|---:|---:|
-| Baseline snapshot ID | 6 | 7 |
-| Checked / all rows | 32/70 | 63/99 |
-| Checked non-deferred / non-deferred | 32/46 | 63/92 |
-| Deferred / all rows | 24/70 | 7/99 |
-| Blocked rows | 0 | 3 |
-| Blocked non-deferred / non-deferred | 0/46 | 3/92 |
+| Measure | [June · #251551](https://github.com/microsoft/vscode/issues/251551) | [July · #255701](https://github.com/microsoft/vscode/issues/255701) | July minus June |
+|---|---:|---:|---:|
+| Baseline snapshot ID | 6 | 7 | — |
+| Checked / all rows | 32/70 | 63/99 | +17.92 pp |
+| Checked non-deferred / non-deferred | 32/46 | 63/92 | -1.09 pp |
+| Deferred / all rows | 24/70 | 7/99 | -27.22 pp |
+| Blocked rows | 0 | 3 | +3 rows |
+| Blocked non-deferred / non-deferred | 0/46 | 3/92 | +3.26 pp |
+
+Calculate percentage-point (pp) changes from the original fractions and round only
+for display. For deferrals, `(7/99 - 24/70) × 100` rounds to -27.22 pp.
 
 ## Expected interpretation
 

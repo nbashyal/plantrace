@@ -3,7 +3,7 @@ from datetime import date
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 
-from app.models.metrics import MonthlyMetrics
+from app.models.metrics import MonthlyMetrics, PeriodComparison
 
 
 # Rank before filtering by month so a corrected period cannot revive an old snapshot.
@@ -56,3 +56,48 @@ async def get_monthly_metrics(conn: AsyncConnection, month: date) -> MonthlyMetr
     if any(source["parser_version"] is None for source in sources):
         return MonthlyMetrics(month=month, status="missing_extraction", sources=sources)
     return MonthlyMetrics(month=month, status="available", sources=sources, **row)
+
+
+def _count_delta(before: int | None, after: int | None) -> int | None:
+    return None if before is None or after is None else after - before
+
+
+def _delta_pp(before: float | None, after: float | None) -> float | None:
+    return None if before is None or after is None else (after - before) * 100
+
+
+async def compare_periods(
+    conn: AsyncConnection, baseline: date, current: date
+) -> PeriodComparison:
+    baseline = baseline.replace(day=1)
+    current = current.replace(day=1)
+    if baseline >= current:
+        raise ValueError("Baseline month must precede current month")
+
+    before = await get_monthly_metrics(conn, baseline)
+    after = await get_monthly_metrics(conn, current)
+    return PeriodComparison(
+        baseline=before,
+        current=after,
+        total_rows_delta=_count_delta(before.total_rows, after.total_rows),
+        checked_rows_delta=_count_delta(before.checked_rows, after.checked_rows),
+        deferred_rows_delta=_count_delta(before.deferred_rows, after.deferred_rows),
+        non_deferred_rows_delta=_count_delta(before.non_deferred_rows, after.non_deferred_rows),
+        checked_non_deferred_rows_delta=_count_delta(
+            before.checked_non_deferred_rows, after.checked_non_deferred_rows
+        ),
+        blocked_rows_delta=_count_delta(before.blocked_rows, after.blocked_rows),
+        blocked_non_deferred_rows_delta=_count_delta(
+            before.blocked_non_deferred_rows, after.blocked_non_deferred_rows
+        ),
+        overall_completion_rate_delta_pp=_delta_pp(
+            before.overall_completion_rate, after.overall_completion_rate
+        ),
+        non_deferred_completion_rate_delta_pp=_delta_pp(
+            before.non_deferred_completion_rate, after.non_deferred_completion_rate
+        ),
+        deferral_rate_delta_pp=_delta_pp(before.deferral_rate, after.deferral_rate),
+        non_deferred_blocked_rate_delta_pp=_delta_pp(
+            before.non_deferred_blocked_rate, after.non_deferred_blocked_rate
+        ),
+    )
