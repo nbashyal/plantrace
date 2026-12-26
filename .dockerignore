@@ -3,5 +3,6 @@
 !requirements*.txt
 !app/
 !app/**/*.py
+!app/agent/domain.md
 !tests/
 !tests/**/*.py

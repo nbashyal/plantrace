@@ -1,0 +1,312 @@
+"""In-memory evidence and limits for one investigation. No tool execution."""
+
+import json
+import re
+from collections.abc import Callable, Iterable
+from copy import deepcopy
+from datetime import UTC, date, datetime
+from time import monotonic
+
+from pydantic import BaseModel
+
+from app.models.evidence import CommentRevision, Evidence, PlanSnapshot, WorkItemIdentity
+from app.models.execution import RelationshipEvent
+from app.models.investigation import (
+    EvidenceRecord,
+    InvestigationBudget,
+    InvestigationScope,
+    Outcome,
+    OwnedEvent,
+    ToolCall,
+)
+from app.models.metrics import MonthlyMetrics, PeriodComparison, PlanSource, RecurrenceSummary
+from app.retrieval.segmentation import execution_eligible
+
+
+class BudgetExceeded(RuntimeError):
+    pass
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _identity(record: EvidenceRecord) -> tuple:
+    if isinstance(record, Evidence):
+        if not isinstance(record.source, CommentRevision):
+            return ("passage", record.evidence_id)
+        owner, event = record.source.target, record.source
+    elif isinstance(record, OwnedEvent):
+        owner, event = record.owning_target, record.event
+    elif isinstance(record, RelationshipEvent):
+        owner, event = record.owning_target, record
+    elif isinstance(record, PeriodComparison):
+        return ("comparison", _identity(record.baseline), _identity(record.current))
+    elif isinstance(record, MonthlyMetrics):
+        return ("monthly", record.month, record.status, _sources(record.sources))
+    elif isinstance(record, RecurrenceSummary):
+        return (
+            "recurrence", record.current_month, record.previous_month,
+            record.current_status, record.previous_status,
+            _sources(record.current_sources), _sources(record.previous_sources),
+        )
+    else:
+        raise TypeError("Use OwnedEvent for a history event and its timeline owner")
+    return ("event", owner, event.event_key, event.updated_at, event.content_hash)
+
+
+def _sources(sources: list[PlanSource]) -> tuple:
+    return tuple(sorted(
+        (s.source_url, s.snapshot_id, s.content_hash, s.parser_version) for s in sources
+    ))
+
+
+def _target(item: WorkItemIdentity) -> str:
+    return f"{item.owner}/{item.repository}#{item.number}"
+
+
+def _compact(record: EvidenceRecord) -> dict:
+    """Keep exact counts, rates and source-time facts. Resolve citations locally."""
+    if isinstance(record, MonthlyMetrics):
+        return {"type": "monthly", **record.model_dump(mode="json", exclude={"sources"})}
+    if isinstance(record, PeriodComparison):
+        deltas = record.model_dump(mode="json", exclude={"baseline", "current"})
+        return {
+            "type": "comparison", "baseline": _compact(record.baseline),
+            "current": _compact(record.current), **deltas,
+        }
+    if isinstance(record, RecurrenceSummary):
+        values = record.model_dump(
+            mode="json", exclude={"current_sources", "previous_sources", "recurring_targets"}
+        )
+        return {"type": "recurrence", **values}
+    if isinstance(record, Evidence):
+        source = record.source
+        view = {"type": record.source_type, "text": record.retrieval_text}
+        if isinstance(source, PlanSnapshot):
+            view.update(month=source.reporting_period.isoformat(), retrospective=True)
+            if record.checklist:
+                view["targets"] = [_target(t) for t in record.checklist.linked_targets]
+        else:
+            view.update(
+                target=_target(source.target), created_at=source.created_at.isoformat(),
+                updated_at=source.updated_at.isoformat() if source.updated_at else None,
+            )
+        return view
+
+    event = record.event if isinstance(record, OwnedEvent) else record
+    view = {"type": event.event_type, "occurred_at": event.occurred_at.isoformat()}
+    if event.updated_at and event.updated_at != event.occurred_at:
+        view["updated_at"] = event.updated_at.isoformat()
+    if isinstance(record, RelationshipEvent):
+        view.update(source=_target(record.source), destination=_target(record.destination))
+    else:
+        view["target"] = _target(record.owning_target)
+        if event.body is not None:
+            view["text"] = event.body
+        if event.related_target:
+            view["related_target"] = _target(event.related_target)
+        if event.milestone_title:
+            view["milestone"] = event.milestone_title
+    return view
+
+
+class EvidenceRegistry:
+    """Keep one alias per revision, upgrading comment passages to full events."""
+
+    def __init__(
+        self, budget: InvestigationBudget, cutoff: datetime,
+        *, check_active: Callable[[], None] | None = None,
+    ):
+        if cutoff.utcoffset() is None:
+            raise ValueError("Cutoff must be timezone-aware")
+        self._limit = budget.max_evidence_bytes
+        self._cutoff = cutoff.astimezone(UTC)
+        self._check_active = check_active
+        self._aliases: dict[tuple, str] = {}
+        self._records: dict[str, EvidenceRecord] = {}
+        self._views: dict[str, dict] = {}
+        self._bytes_used = 0
+        self._pending: dict[str, dict] = {}
+
+    def _check_time(self, record: EvidenceRecord) -> None:
+        if isinstance(record, Evidence) and not isinstance(record.source, PlanSnapshot):
+            if not execution_eligible(record, self._cutoff):
+                raise ValueError("Ineligible execution revision")
+        if isinstance(record, (OwnedEvent, RelationshipEvent)):
+            event = record.event if isinstance(record, OwnedEvent) else record
+            if event.event_type == "commented":
+                if event.updated_at is None or event.body is None:
+                    raise ValueError("Missing comment revision time or body")
+            if not event.occurred_at <= (event.updated_at or event.occurred_at) < self._cutoff:
+                raise ValueError("Ineligible execution revision")
+
+    @property
+    def bytes_used(self) -> int:
+        return self._bytes_used
+
+    def serialize(self) -> bytes:
+        return _json(self._views).encode("utf-8")
+
+    def register(self, record: EvidenceRecord) -> str:
+        return self.register_many([record])[0]
+
+    def register_many(self, records: Iterable[EvidenceRecord]) -> tuple[str, ...]:
+        """Preflight a whole result before publishing any aliases or context."""
+        aliases = self._aliases.copy()
+        changes = {}
+        split_comments = set()
+        views = self._views.copy()
+        result = []
+        for record in records:
+            self._check_time(record)
+            key = _identity(record)
+            alias = aliases.setdefault(key, f"E{len(aliases) + 1}")
+            previous = changes.get(alias) or self._records.get(alias)
+            if previous is None or (
+                isinstance(previous, Evidence) and isinstance(previous.source, CommentRevision)
+                and isinstance(record, OwnedEvent) and record.event.event_type == "commented"
+            ):
+                changes[alias] = record.model_copy(deep=True)
+                views[alias] = _compact(record)
+                split_comments.discard(alias)
+            elif isinstance(previous, Evidence) and isinstance(record, Evidence):
+                if previous.evidence_id != record.evidence_id:
+                    split_comments.add(alias)
+            result.append(alias)
+        if split_comments:
+            raise ValueError("Register the full history event for a split comment")
+        size = len(_json(views).encode("utf-8")) if changes else self._bytes_used
+        if size > self._limit:
+            raise BudgetExceeded("evidence_bytes")
+        if self._check_active:
+            self._check_active()
+        self._aliases = aliases
+        self._records.update(changes)
+        self._views = views
+        self._bytes_used = size
+        self._pending.update((alias, views[alias]) for alias in changes)
+        return tuple(result)
+
+    def resolve(self, alias: str) -> EvidenceRecord:
+        return self._records[alias].model_copy(deep=True)
+
+    def compact(self) -> dict[str, dict]:
+        return deepcopy(self._views)
+
+    def new_evidence(self) -> dict[str, dict]:
+        """Emit each new or upgraded alias once, with its latest compact view."""
+        updates = deepcopy(self._pending)
+        self._pending.clear()
+        return updates
+
+
+def _normalize(value, key=""):
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+    if isinstance(value, datetime):
+        if value.utcoffset() is None:
+            raise ValueError("Tool timestamps must be timezone-aware")
+        return value.astimezone(UTC).isoformat()
+    if isinstance(value, date):
+        if key in {"month", "compare_to", "baseline", "current"}:
+            value = value.replace(day=1)
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _normalize(value[k], k) for k in sorted(value)}
+    if isinstance(value, (set, frozenset)):
+        return sorted((_normalize(v) for v in value), key=_json)
+    if isinstance(value, (tuple, list)):
+        return [_normalize(v) for v in value]
+    return value
+
+
+class InvestigationState:
+    def __init__(
+        self, question: str, scope: InvestigationScope, *,
+        budget: InvestigationBudget | None = None, clock: Callable[[], float] = monotonic,
+    ):
+        self.question = question
+        self._scope = scope
+        self.budget = budget or InvestigationBudget()
+        self.registry = EvidenceRegistry(self.budget, scope.cutoff, check_active=self._check)
+        self._clock = clock
+        self._started = clock()
+        self._decisions = 0
+        self._calls: list[ToolCall] = []
+        self._depths = {scope.target: 0} if scope.target else {}
+        self.termination_reason: str | None = None
+
+    @property
+    def scope(self) -> InvestigationScope:
+        return self._scope
+
+    @property
+    def tool_calls(self) -> tuple[ToolCall, ...]:
+        return tuple(deepcopy(self._calls))
+
+    @property
+    def discovered_targets(self) -> frozenset[WorkItemIdentity]:
+        return frozenset(self._depths)
+
+    def remaining(self, target: WorkItemIdentity | None = None) -> dict:
+        """Graph depth is path-specific. With no target, report the root allowance."""
+        elapsed = self._clock() - self._started
+        return {
+            "tool_calls": self.budget.max_tool_calls - len(self._calls),
+            "model_decisions": self.budget.max_model_decisions - self._decisions,
+            "evidence_bytes": self.budget.max_evidence_bytes - self.registry.bytes_used,
+            "graph_hops": self.budget.max_graph_depth - (self._depths[target] if target else 0),
+            "seconds": max(0.0, self.budget.deadline_seconds - elapsed),
+        }
+
+    def _check(self, resource: str | None = None, target: WorkItemIdentity | None = None) -> None:
+        if self.termination_reason is not None:
+            raise RuntimeError("Investigation terminated")
+        remaining = self.remaining(target)
+        if not remaining["seconds"]:
+            raise BudgetExceeded("deadline")
+        if resource and not remaining[resource]:
+            raise BudgetExceeded(resource)
+
+    def use_decision(self) -> None:
+        self._check("model_decisions")
+        self._decisions += 1
+
+    def authorize_plan_root(self, target: WorkItemIdentity, *, alias: str) -> None:
+        """Application-only authorization from a registered, in-scope checklist link."""
+        self._check()
+        item = self.registry.resolve(alias)
+        if not (
+            isinstance(item, Evidence) and isinstance(item.source, PlanSnapshot)
+            and item.source.reporting_period in (self.scope.month, self.scope.compare_to)
+            and re.fullmatch(r"https://github.com/microsoft/vscode/issues/[0-9]+", item.source.source_url)
+            and item.checklist and target in item.checklist.linked_targets
+        ):
+            raise ValueError("Root requires an in-scope planning link")
+        self._depths[target] = 0
+
+    def discover(self, target: WorkItemIdentity, *, via: WorkItemIdentity) -> None:
+        """Record a neighbor along a bounded path from a known target."""
+        if via not in self._depths:
+            raise ValueError("Unknown traversal origin")
+        self._check("graph_hops", via)
+        depth = self._depths[via] + 1
+        self._depths[target] = min(depth, self._depths.get(target, depth))
+
+    def has_called(self, name: str, arguments: dict) -> bool:
+        args = _normalize(arguments)
+        return any(call.name == name.strip() and call.arguments == args for call in self._calls)
+
+    def record_tool(
+        self, name: str, arguments: dict, outcome: Outcome,
+        records: Iterable[EvidenceRecord] = (),
+    ) -> ToolCall:
+        self._check("tool_calls")
+        if self.has_called(name, arguments):
+            raise ValueError("Duplicate tool request")
+        call = ToolCall(name=name.strip(), arguments=_normalize(arguments), outcome=outcome)
+        aliases = self.registry.register_many(records)
+        call = call.model_copy(update={"evidence_aliases": tuple(dict.fromkeys(aliases))})
+        self._calls.append(call)
+        return call.model_copy(deep=True)
