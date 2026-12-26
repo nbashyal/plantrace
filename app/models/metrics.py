@@ -1,13 +1,15 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 CoverageStatus = Literal["available", "missing_plan", "missing_extraction"]
 
 
 class PlanSource(BaseModel):
+    """Plan URL and pinned snapshot. A null parser version indicates missing extraction."""
+
     source_url: str
     snapshot_id: int
     observed_at: datetime
@@ -16,7 +18,13 @@ class PlanSource(BaseModel):
 
 
 class MonthlyMetrics(BaseModel):
-    """Unavailable months have null counts. Extracted empty plans have zero counts."""
+    """Each checklist line counts once, including unlinked and nested items.
+
+    Deferred rows are under a Deferred heading. Blocked rows carry the blocked
+    annotation. Checked means the checkbox is marked. Missing coverage gives null
+    counts. Extracted empty plans have zero counts. Rates are unrounded fractions
+    and a zero denominator gives null.
+    """
 
     month: date
     status: CoverageStatus
@@ -28,17 +36,24 @@ class MonthlyMetrics(BaseModel):
     checked_non_deferred_rows: int | None = None
     blocked_rows: int | None = None
     blocked_non_deferred_rows: int | None = None
-    overall_completion_rate: float | None = None
-    non_deferred_completion_rate: float | None = None
-    deferral_rate: float | None = None
-    non_deferred_blocked_rate: float | None = None
+    overall_completion_rate: float | None = Field(None, description="Checked rows / total rows.")
+    non_deferred_completion_rate: float | None = Field(
+        None, description="Checked non-deferred rows / non-deferred rows."
+    )
+    deferral_rate: float | None = Field(None, description="Deferred rows / total rows.")
+    non_deferred_blocked_rate: float | None = Field(
+        None, description="Blocked non-deferred rows / non-deferred rows."
+    )
 
 
-class PeriodComparison(BaseModel):
-    """Signed changes from baseline to current. Rate changes use percentage points."""
+class ComparisonSummary(BaseModel):
+    """Baseline and signed changes (current minus baseline).
+
+    Counts are in rows. Rate deltas are in percentage points. Each delta is
+    null when either underlying value is unavailable or undefined.
+    """
 
     baseline: MonthlyMetrics
-    current: MonthlyMetrics
     total_rows_delta: int | None
     checked_rows_delta: int | None
     deferred_rows_delta: int | None
@@ -52,7 +67,13 @@ class PeriodComparison(BaseModel):
     non_deferred_blocked_rate_delta_pp: float | None
 
 
+class PeriodComparison(ComparisonSummary):
+    current: MonthlyMetrics
+
+
 class TargetReference(BaseModel):
+    """One-based Markdown line within a source snapshot."""
+
     snapshot_id: int
     line_number: int
 
@@ -65,8 +86,12 @@ class RecurringTarget(BaseModel):
     previous_references: list[TargetReference]
 
 
-class TargetRecurrence(BaseModel):
-    """A null overlap means coverage is incomplete. An empty list means no overlap."""
+class RecurrenceSummary(BaseModel):
+    """Distinct linked targets by owner, repository and number across all checklist rows.
+
+    Recurring targets appear in both months. Newly referenced targets are absent
+    from the preceding calendar month. Missing coverage makes both counts null.
+    """
 
     current_month: date
     previous_month: date
@@ -78,5 +103,22 @@ class TargetRecurrence(BaseModel):
     previous_target_count: int | None
     recurring_target_count: int | None
     newly_referenced_target_count: int | None
-    recurrence_rate: float | None
+    recurrence_rate: float | None = Field(
+        description="Recurring / current targets. Null for missing coverage or zero current targets."
+    )
+
+
+class TargetRecurrence(RecurrenceSummary):
+    """A null overlap means coverage is incomplete. An empty list means no overlap."""
+
     recurring_targets: list[RecurringTarget] | None
+
+
+class MetricsResponse(BaseModel):
+    metrics: MonthlyMetrics
+    recurrence: RecurrenceSummary
+    comparison: ComparisonSummary | None
+
+
+class MetricsWithTargets(MetricsResponse):
+    recurrence: TargetRecurrence

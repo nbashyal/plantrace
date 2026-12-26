@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.health import router
+from app.api import health, metrics
 from app.config import Settings
 from app.db import create_pool
 
@@ -15,4 +15,5 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="PlanTrace", lifespan=lifespan)
-app.include_router(router)
+app.include_router(health.router)
+app.include_router(metrics.router)

@@ -20,6 +20,31 @@ The API runs as a non-root user and binds to host loopback on port 8010. Postgre
 
 [Settings](app/config.py) reads the API container's environment. The default pool opens connections on demand, up to four. `PLANTRACE_POOL_SIZE` and `PLANTRACE_READY_TIMEOUT` control the limit and the probe deadline in seconds (default 2). `PLANTRACE_DB_SOCKET`, `PLANTRACE_DB_NAME` and `PLANTRACE_DB_USER` select the local connection.
 
+## Monthly planning metrics
+
+Use [GET /metrics](http://localhost:8010/docs#/default/get_metrics_metrics_get) to read the latest stored observations of `microsoft/vscode` plans. A month is a calendar month in strict `YYYY-MM` form.
+
+```sh
+curl 'http://localhost:8010/metrics?month=2025-09'
+curl 'http://localhost:8010/metrics?month=2025-07&compare_to=2025-06'
+curl 'http://localhost:8010/metrics?month=2025-01'
+curl 'http://localhost:8010/metrics?month=2025-09&include_targets=true'
+```
+
+| Parameter | Behavior |
+|---|---|
+| `month` | Required reporting month. Each checklist line counts once, including nested and unlinked lines. |
+| `compare_to` | Optional earlier month. The comparison contains its full baseline and signed deltas. The current month appears once under `metrics`. |
+| `include_targets` | Defaults to `false`. Set to `true` to include recurring identities and their snapshot IDs and one-based source lines in both months. |
+
+`metrics` reports checked and deferred counts as fractions of all rows. Non-deferred completion and blocking use only non-deferred rows for both numerator and denominator. Rates are unrounded fractions. `comparison` is null unless requested. Its deltas are current minus baseline, in rows or percentage points (`_pp`).
+
+`recurrence` always compares with the immediately preceding calendar month, even for a nonconsecutive comparison. It counts distinct (owner, repository, number) targets across all linked repositories. The rate is the shared count divided by the current target count. Newly referenced means absent from the previous month. For September 2025, 46 of 51 targets also appeared in August.
+
+Plan URLs, snapshot IDs, observation timestamps, hashes and parser versions identify the evidence. A missing historical plan or extraction returns HTTP 200 with a coverage status and nulls for unknown measures. An extracted empty set has zero counts. A zero denominator gives a null rate. When details are requested, unknown overlap gives `null` and known zero overlap gives `[]`.
+
+Invalid dates, comparison order or boolean values return 422. A missing current plan returns 404. Database unavailability or a missing current extraction returns 503.
+
 ## Public dataset
 
 Repeated starts reuse the existing volume. Changing the SQL file does not update an initialized database. Run `make verify` to compare the stored evidence with the original baseline in a read-only transaction.
