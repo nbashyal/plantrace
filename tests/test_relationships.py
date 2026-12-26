@@ -8,7 +8,8 @@ from app.db import create_pool
 from app.models.evidence import WorkItemIdentity
 from app.retrieval.corpus import load_corpus
 from app.retrieval.segmentation import execution_eligible
-from app.services.relationships import get_target_history
+from app.services import relationships
+from app.services.relationships import get_related_targets, get_target_history
 
 
 def microsoft(repository, number):
@@ -19,6 +20,8 @@ UI = microsoft("vscode", 248725)
 ENV = microsoft("vscode-python-environments", 938)
 PET261 = microsoft("python-environment-tools", 261)
 PET263 = microsoft("python-environment-tools", 263)
+PR940 = microsoft("vscode-python-environments", 940)
+PLAN = microsoft("vscode", 271045)
 
 
 def november(day):
@@ -170,3 +173,170 @@ def test_invalid_cutoff(cutoff):
 def test_invalid_pagination(invalid):
     with pytest.raises(ValueError):
         history(UI, november(12), **invalid)
+
+
+def related(target, cutoff, **pagination):
+    async def read():
+        async with create_pool(Settings()) as pool, pool.connection() as conn:
+            return await get_related_targets(conn, target, cutoff, **pagination)
+
+    return asyncio.run(read())
+
+
+@pytest.mark.parametrize("target, expected", [
+    (ENV, [(PR940, "incoming"), (PET261, "outgoing"), (PLAN, "incoming")]),
+    (PET261, [(PET263, "outgoing"), (PR940, "incoming"), (ENV, "incoming")]),
+    (PET263, [
+        (PR940, "incoming"), (microsoft("vscode-python", 25551), "incoming"),
+        (PET261, "incoming"), (microsoft("vscode-python-environments", 667), "incoming"),
+    ]),
+])
+def test_real_cross_references(target, expected):
+    result = related(target, november(8))
+    assert result.status == "enriched" and result.target == target
+    assert result.total_neighbors == len(expected) and not result.has_more
+    assert [n.target for n in result.neighbors] == [identity for identity, _ in expected]
+    for neighbor, (identity, direction) in zip(result.neighbors, expected, strict=True):
+        (event,) = neighbor.relationships
+        assert event.direction == direction
+        assert event.event_type == "cross-referenced"
+        assert event.source == (identity if direction == "incoming" else target)
+        assert event.destination == event.owning_target
+        assert event.destination == (target if direction == "incoming" else identity)
+        assert event.occurred_at < result.cutoff and event.updated_at < result.cutoff
+
+
+def test_reverse_lookup_from_unenriched_target_preserves_provenance():
+    reverse = related(PLAN, november(8))
+    assert reverse.status == "unenriched" and reverse.total_neighbors == 2
+    assert [n.target for n in reverse.neighbors] == [UI, ENV]
+    (outgoing,) = reverse.neighbors[1].relationships
+    (incoming,) = related(ENV, november(8)).neighbors[2].relationships
+    assert outgoing == incoming.model_copy(update={"direction": "outgoing"})
+    assert outgoing.source == PLAN and outgoing.destination == ENV
+    original = next(e for e in history(ENV, november(8)).events if e.related_target == PLAN)
+    assert outgoing.event_key == original.event_key
+    assert outgoing.source_url == original.source_url
+    assert outgoing.related_url == original.related_url
+    assert outgoing.content_hash == original.content_hash
+
+
+def test_two_hops_require_separate_calls_then_dated_history():
+    first = related(ENV, november(8))
+    assert PET263 not in [n.target for n in first.neighbors]
+    intermediate = next(n.target for n in first.neighbors if n.target == PET261)
+    second = related(intermediate, november(8))
+    endpoint = next(n.target for n in second.neighbors if n.target == PET263)
+    assert not any(e.event_type == "merged" for e in history(endpoint, november(25)).events)
+    assert any(e.event_type == "merged" for e in history(endpoint, november(26)).events)
+
+
+def test_october_reference_boundary_and_no_text_inference():
+    when = datetime(2025, 10, 7, 13, 56, 30, tzinfo=UTC)
+    source = microsoft("vscode", 270210)
+    before = related(UI, when - timedelta(microseconds=1), limit=25)
+    exact = related(UI, when, limit=25)
+    after = related(UI, when + timedelta(microseconds=1), limit=25)
+    assert before.neighbors == exact.neighbors == after.neighbors[1:]
+    assert before.total_neighbors == exact.total_neighbors == 7
+    assert after.total_neighbors == 8 and after.neighbors[0].target == source
+    (event,) = after.neighbors[0].relationships
+    assert event.occurred_at == when and event.event_type == "cross-referenced"
+    assert event.source == source and event.destination == UI
+    # The November 11 comment mentions #270210 but adds no structured edge.
+    assert related(UI, november(8)).neighbors == related(UI, november(12)).neighbors
+
+
+def test_neighbor_pagination_and_future_edges():
+    full = related(UI, november(8), limit=25)
+    first = related(UI, november(8))
+    rest = related(UI, november(8), offset=5)
+    assert full.total_neighbors == first.total_neighbors == rest.total_neighbors == 9
+    assert first.limit == 5 and first.has_more and not rest.has_more
+    assert first.neighbors + rest.neighbors == full.neighbors
+    assert first == related(UI, november(8))
+    beyond = related(UI, november(8), offset=9)
+    assert beyond.total_neighbors == 9 and not beyond.neighbors and not beyond.has_more
+    assert related(ENV, november(8)).total_neighbors == 3
+    assert related(ENV, november(17)).neighbors[0].target == microsoft("vscode", 277757)
+
+
+def test_same_number_isolation_missing_and_empty_neighborhoods():
+    cutoff = datetime(2025, 12, 1, tzinfo=UTC)
+    linked = related(microsoft("python-environment-tools", 227), cutoff)
+    empty = related(microsoft("vscode-python-environments", 227), cutoff)
+    assert linked.status == empty.status == "unenriched"
+    assert [n.target for n in linked.neighbors] == [PET263]
+    assert empty.total_neighbors == 0 and empty.neighbors == []
+    unknown = related(PET263.model_copy(update={"owner": "other"}), cutoff)
+    assert unknown.status == "unknown_target" and unknown.total_neighbors is None
+    assert not unknown.neighbors and not unknown.has_more
+    early = related(ENV, datetime(2025, 10, 1, tzinfo=UTC))
+    assert early.status == "enriched" and early.total_neighbors == 0
+
+
+def test_neighbor_request_validation():
+    local = datetime.fromisoformat("2025-11-07T19:00:00-05:00")
+    result = related(ENV, local)
+    assert result.cutoff.tzinfo is UTC and result == related(ENV, november(8))
+    with pytest.raises(ValueError, match="timezone-aware"):
+        related(ENV, datetime(2025, 11, 8))
+    for invalid in ({"limit": 0}, {"limit": 26}, {"limit": True}, {"offset": -1}, {"offset": 0.5}):
+        with pytest.raises(ValueError):
+            related(ENV, november(8), **invalid)
+
+
+@pytest.fixture
+def synthetic_relationships(monkeypatch):
+    """Read-only SQL fixtures. The public baseline has no blocking events."""
+    fixtures = """
+    WITH work_items(id, owner, repository, number) AS (
+        VALUES (1, 'example', 'a', 1), (2, 'example', 'b', 1), (3, 'example', 'c', 1)
+    ), work_item_sync_state(work_item_id, timeline_coverage) AS (
+        VALUES (1, 'partial'), (2, 'partial')
+    ), work_item_events AS (
+        SELECT id, work_item_id, related_work_item_id, event_type, event_key,
+               timestamptz '2025-11-01 00:00Z' + day_offset * interval '1 day' AS occurred_at,
+               updated_at AS github_updated_at, 'https://example.org/owner' AS source_url,
+               'https://example.org/related' AS related_url, lpad(id::text, 64, '0') AS content_hash
+        FROM (VALUES
+            (1, 1, 2, 'blocks',       'shared', 0, NULL::timestamptz),
+            (2, 2, 1, 'blocked_by',   'shared', 0, NULL),
+            (3, 1, 2, 'unblocks',     'remove', 1, NULL),
+            (4, 2, 1, 'unblocked_by', 'remove', 2, NULL),
+            (5, 1, 1, 'blocks',       'loop',   3, NULL),
+            (6, 1, 3, 'blocks',       'shared', 0, '2025-11-06 00:00Z'),
+            (7, 2, 1, 'blocks',       'other',  8, NULL)
+        ) v(id, work_item_id, related_work_item_id, event_type, event_key, day_offset, updated_at)
+    ),
+    """
+    sql = fixtures + relationships._RELATED_SQL.lstrip().removeprefix("WITH ")
+    monkeypatch.setattr(relationships, "_RELATED_SQL", sql)
+    return [WorkItemIdentity(owner="example", repository=r, number=1) for r in "abc"]
+
+
+def test_synthetic_block_actions_and_reverse_lookup(synthetic_relationships):
+    a, b, _ = synthetic_relationships
+    forward = related(a, november(6), limit=1)
+    reverse = related(b, november(6))
+    assert forward.total_neighbors == 1 and not forward.has_more
+    assert forward.neighbors[0].target == b
+    events = forward.neighbors[0].relationships
+    assert [e.event_type for e in events] == ["unblocked_by", "unblocks", "blocks", "blocked_by"]
+    assert [e.owning_target for e in events] == [b, a, a, b]
+    assert all(e.source == a and e.destination == b and e.direction == "outgoing" for e in events)
+    assert reverse.neighbors[0].relationships == [
+        e.model_copy(update={"direction": "incoming"}) for e in events
+    ]
+
+
+def test_synthetic_revision_selection_before_endpoint_filtering(synthetic_relationships):
+    a, b, c = synthetic_relationships
+    assert related(c, november(6)).total_neighbors == 0
+    after = related(a, november(7), limit=1)
+    assert after.total_neighbors == 2 and after.has_more
+    assert len(after.neighbors[0].relationships) == 3
+    assert related(a, november(7), offset=1).neighbors[0].target == c
+    assert len(related(b, november(7)).neighbors[0].relationships) == 3
+    assert related(c, november(7)).neighbors[0].relationships[0].updated_at == november(6)
+    assert related(a, november(10)).neighbors[0].relationships[0].direction == "incoming"
