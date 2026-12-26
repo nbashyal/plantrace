@@ -118,3 +118,9 @@ class Evidence(BaseModel, frozen=True):
             f"{self.start_line}:{self.end_line}:{self.part}:{self.content_hash}"
         )
         return sha256(key.encode("utf-8")).hexdigest()
+
+
+class SearchHit(BaseModel):
+    evidence: Evidence
+    score: float
+    rank: int
