@@ -124,3 +124,11 @@ class SearchHit(BaseModel):
     evidence: Evidence
     score: float
     rank: int
+
+
+class ChecklistResult(BaseModel):
+    """Total matching observations before pagination and one page of evidence."""
+
+    total_matches: int
+    items: list[Evidence]
+    has_more: bool
