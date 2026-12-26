@@ -6,7 +6,7 @@ from psycopg import AsyncConnection
 
 from app.config import Settings
 from app.db import create_pool
-from app.services.analytics import compare_periods, get_monthly_metrics
+from app.services.analytics import compare_periods, get_monthly_metrics, get_recurring_targets
 
 
 async def read_month(month):
@@ -17,6 +17,11 @@ async def read_month(month):
 async def read_comparison(baseline, current):
     async with create_pool(Settings()) as pool, pool.connection() as conn:
         return await compare_periods(conn, baseline, current)
+
+
+async def read_recurrence(month):
+    async with create_pool(Settings()) as pool, pool.connection() as conn:
+        return await get_recurring_targets(conn, month)
 
 
 @pytest.mark.parametrize(
@@ -232,5 +237,144 @@ def test_snapshot_selection_and_zero_denominators():
             april = await get_monthly_metrics(conn, date(2024, 4, 1))
             assert april.status == "missing_extraction"
             assert april.total_rows is None
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    "month, current, previous, recurring, new",
+    [
+        (1, 54, None, None, None),
+        (2, 52, 54, 21, 31),
+        (3, 42, 52, 20, 22),
+        (4, 57, 42, 20, 37),
+        (5, 72, 57, 20, 52),
+        (6, 69, 72, 30, 39),
+        (7, 92, 69, 20, 72),
+        (8, 96, 92, 32, 64),
+        (9, 51, 96, 46, 5),
+        (10, 86, 51, 35, 51),
+        (11, 66, 86, 28, 38),
+    ],
+)
+def test_recurrence_matches_independent_sql(month, current, previous, recurring, new):
+    result = asyncio.run(read_recurrence(date(2025, month, 17)))
+    assert result.current_month == date(2025, month, 1)
+    assert result.current_status == "available"
+    assert result.current_target_count == current
+    assert result.previous_target_count == previous
+    assert result.recurring_target_count == recurring
+    assert result.newly_referenced_target_count == new
+    if previous is None:
+        assert result.previous_month == date(2024, 12, 1)
+        assert result.previous_status == "missing_plan"
+        assert result.previous_sources == []
+        assert result.recurring_targets is None
+        assert result.recurrence_rate is None
+    else:
+        assert result.previous_month == date(2025, month - 1, 1)
+        assert result.previous_status == "available"
+        assert result.recurrence_rate == recurring / current
+        keys = [(t.owner, t.repository, t.number) for t in result.recurring_targets]
+        assert keys == sorted(set(keys))
+        assert len(keys) == recurring
+
+
+def test_september_recurrence_provenance():
+    result = asyncio.run(read_recurrence(date(2025, 9, 1)))
+    assert result.current_sources == asyncio.run(read_month(date(2025, 9, 1))).sources
+    assert result.previous_sources == asyncio.run(read_month(date(2025, 8, 1))).sources
+    target = next(
+        t for t in result.recurring_targets
+        if (t.owner, t.repository, t.number) == ("microsoft", "vscode", 248725)
+    )
+    assert [(r.snapshot_id, r.line_number) for r in target.previous_references] == [(8, 189)]
+    assert [(r.snapshot_id, r.line_number) for r in target.current_references] == [(9, 108)]
+    assert any(t.repository != "vscode" for t in result.recurring_targets)
+
+
+def test_recurrence_deduplicates_targets_but_retains_each_source_line():
+    async def check():
+        settings = Settings()
+        async with await AsyncConnection.connect(
+            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+        ) as conn:
+            await conn.execute("""
+                CREATE TEMP VIEW iteration_plans AS
+                    SELECT id, 'https://example.org/' || id AS source_url,
+                           CASE WHEN id = 4 THEN 'other/plan' ELSE 'microsoft/vscode' END AS repository
+                    FROM generate_series(1, 4) AS plans(id);
+                CREATE TEMP VIEW plan_snapshots AS
+                    SELECT id, id AS plan_id, 'test' AS content_hash, now() AS observed_at,
+                           CASE WHEN id = 1 THEN DATE '2024-12-01' ELSE DATE '2025-01-01' END AS period
+                    FROM iteration_plans;
+                CREATE TEMP VIEW snapshot_extractions AS
+                    SELECT id AS snapshot_id, 'test' AS parser_version FROM plan_snapshots;
+                CREATE TEMP VIEW plan_items AS
+                    SELECT * FROM (VALUES (1,1,10), (2,2,20), (3,2,21), (4,3,30), (5,4,40))
+                        AS i(id, snapshot_id, line_number);
+                CREATE TEMP VIEW work_items AS
+                    SELECT * FROM (VALUES (1,'a','tools',7), (2,'a','editor',7),
+                                          (3,'b','tools',7), (4,'x','unrelated',8))
+                        AS w(id, owner, repository, number);
+                CREATE TEMP VIEW plan_item_links AS
+                    SELECT * FROM (VALUES (1,1), (1,2), (2,1), (2,1), (3,1), (4,1), (4,3), (5,4))
+                        AS l(plan_item_id, work_item_id);
+            """)
+            result = await get_recurring_targets(conn, date(2025, 1, 5))
+            assert result.previous_target_count == result.current_target_count == 2
+            assert result.recurring_target_count == result.newly_referenced_target_count == 1
+            assert result.recurrence_rate == 0.5
+            assert [s.snapshot_id for s in result.current_sources] == [2, 3]
+            (target,) = result.recurring_targets
+            assert (target.owner, target.repository, target.number) == ("a", "tools", 7)
+            assert [(r.snapshot_id, r.line_number) for r in target.current_references] == [
+                (2, 20), (2, 21), (3, 30)
+            ]
+
+    asyncio.run(check())
+
+
+def test_recurrence_coverage_gaps_and_empty_targets():
+    async def check():
+        settings = Settings()
+        async with await AsyncConnection.connect(
+            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+        ) as conn:
+            await conn.execute("""
+                CREATE TEMP VIEW plan_snapshots AS
+                    SELECT * FROM public.plan_snapshots WHERE period <> DATE '2025-02-01';
+                CREATE TEMP VIEW snapshot_extractions AS
+                    SELECT * FROM public.snapshot_extractions WHERE snapshot_id <> 4;
+                CREATE TEMP VIEW plan_item_links AS
+                    SELECT l.* FROM public.plan_item_links l
+                    JOIN public.plan_items i ON i.id = l.plan_item_id WHERE i.snapshot_id <> 6;
+            """)
+            for month, status in [(2, "missing_plan"), (4, "missing_extraction")]:
+                missing = await get_recurring_targets(conn, date(2025, month, 1))
+                assert missing.current_status == status
+                assert missing.current_target_count is None
+                assert missing.previous_target_count is not None
+                following = await get_recurring_targets(conn, date(2025, month + 1, 1))
+                assert following.previous_status == status
+                assert following.previous_target_count is None
+                assert following.current_target_count is not None
+                for result in (missing, following):
+                    assert result.recurrence_rate is None
+                    assert result.recurring_target_count is None
+                    assert result.newly_referenced_target_count is None
+                    assert result.recurring_targets is None
+
+            june = await get_recurring_targets(conn, date(2025, 6, 1))
+            assert june.current_status == "available"
+            assert june.current_target_count == june.recurring_target_count == 0
+            assert june.newly_referenced_target_count == 0
+            assert june.recurrence_rate is None
+            assert june.recurring_targets == []
+
+            july = await get_recurring_targets(conn, date(2025, 7, 1))
+            assert july.previous_target_count == july.recurring_target_count == 0
+            assert july.newly_referenced_target_count == july.current_target_count == 92
+            assert july.recurrence_rate == 0
 
     asyncio.run(check())

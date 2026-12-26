@@ -4,6 +4,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 
+CoverageStatus = Literal["available", "missing_plan", "missing_extraction"]
+
+
 class PlanSource(BaseModel):
     source_url: str
     snapshot_id: int
@@ -16,7 +19,7 @@ class MonthlyMetrics(BaseModel):
     """Unavailable months have null counts. Extracted empty plans have zero counts."""
 
     month: date
-    status: Literal["available", "missing_plan", "missing_extraction"]
+    status: CoverageStatus
     sources: list[PlanSource]
     total_rows: int | None = None
     checked_rows: int | None = None
@@ -47,3 +50,33 @@ class PeriodComparison(BaseModel):
     non_deferred_completion_rate_delta_pp: float | None
     deferral_rate_delta_pp: float | None
     non_deferred_blocked_rate_delta_pp: float | None
+
+
+class TargetReference(BaseModel):
+    snapshot_id: int
+    line_number: int
+
+
+class RecurringTarget(BaseModel):
+    owner: str
+    repository: str
+    number: int
+    current_references: list[TargetReference]
+    previous_references: list[TargetReference]
+
+
+class TargetRecurrence(BaseModel):
+    """A null overlap means coverage is incomplete. An empty list means no overlap."""
+
+    current_month: date
+    previous_month: date
+    current_status: CoverageStatus
+    previous_status: CoverageStatus
+    current_sources: list[PlanSource]
+    previous_sources: list[PlanSource]
+    current_target_count: int | None
+    previous_target_count: int | None
+    recurring_target_count: int | None
+    newly_referenced_target_count: int | None
+    recurrence_rate: float | None
+    recurring_targets: list[RecurringTarget] | None
