@@ -9,7 +9,8 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 from app.agent.context import BudgetExceeded, InvestigationState
 from app.agent.tools import Arguments, Text, ToolDispatcher, tool_definitions
-from app.models.investigation import FinishReason, TerminationReason
+from app.models.insights import ManagerBrief
+from app.models.investigation import TerminationReason
 
 
 class ToolRequest(Arguments):
@@ -20,9 +21,7 @@ class ToolRequest(Arguments):
 
 class Finish(Arguments):
     action: Literal["finish"]
-    reason: FinishReason
-    answer: Text
-    citations: list[str] = Field(default_factory=list)
+    brief: ManagerBrief
 
 
 _DECISION = TypeAdapter(Annotated[ToolRequest | Finish, Field(discriminator="action")])
@@ -90,17 +89,14 @@ async def _loop(dispatcher: ToolDispatcher, model: Model) -> TerminationReason:
             return "invalid_decision"
 
         if isinstance(decision, Finish):
-            if decision.reason == "complete" and not decision.citations:
-                return "invalid_decision"
-            citations = tuple(dict.fromkeys(decision.citations))
+            # Resolve all aliases before publishing. This checks provenance only.
             try:
-                for alias in citations:
+                for alias in decision.brief.citations:
                     state.registry.resolve(alias)
             except KeyError:
                 return "invalid_decision"
-            state.answer = decision.answer
-            state.citations = citations
-            return decision.reason
+            state.brief = decision.brief
+            return "finished"
 
         # The final decision can still answer after the last allowed tool call.
         if not remaining["tool_calls"]:
@@ -118,7 +114,7 @@ async def _loop(dispatcher: ToolDispatcher, model: Model) -> TerminationReason:
 async def run_investigation(dispatcher: ToolDispatcher, model: Model) -> InvestigationState:
     """Run once with an async callback returning a ToolRequest or Finish as JSON data.
 
-    A complete answer requires registered citations. An abstention may omit them.
+    A finished investigation carries a brief, including for explicit abstention.
     The returned state retains the original sources, including on budget exhaustion.
     """
     state = dispatcher.state

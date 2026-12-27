@@ -24,8 +24,17 @@ from app.services.search import SearchService
 
 
 MODEL = "gpt-5.4-mini"
-FINISH = {"action": "finish", "reason": "complete", "answer": "Maintenance is planned.", "citations": ["E1"]}
-ABSTAIN = {"action": "finish", "reason": "insufficient_evidence", "answer": "Unknown.", "citations": []}
+BRIEF = {
+    "resolution": "complete",
+    "summary": {"text": "September includes maintenance.", "citations": ["E1"]},
+    "observations": [{"text": "The plan lists maintenance.", "citations": ["E1"]}],
+    "hypothesis": None, "recommended_actions": [], "limitations": [],
+}
+FINISH = {"action": "finish", "brief": BRIEF}
+ABSTAIN = {"action": "finish", "brief": {
+    "resolution": "insufficient_evidence", "summary": None, "observations": [],
+    "hypothesis": None, "recommended_actions": [], "limitations": ["No supporting records available."],
+}}
 
 
 def function(name="get_plan_context", arguments='{"month":"2025-09"}'):
@@ -117,6 +126,30 @@ def test_serialized_strict_schemas_have_no_ref_siblings():
     assert_no_ref_siblings(body["text"]["format"]["schema"])
 
 
+def test_serialized_brief_schema_requires_claim_citations_and_nullable_fields():
+    _, _, requests = execute(response(message(ABSTAIN)))
+    body = requests[0][1]
+    schema = body["text"]["format"]["schema"]
+    assert_strict(schema)
+    assert set(schema["properties"]) == {"action", "brief"}
+    assert schema["properties"]["brief"] == {"$ref": "#/$defs/ManagerBrief"}
+    fields = schema["$defs"]["ManagerBrief"]["properties"]
+    assert set(fields) == {
+        "resolution", "summary", "observations", "hypothesis", "recommended_actions", "limitations",
+    }
+    assert fields["resolution"]["enum"] == ["complete", "partial", "insufficient_evidence"]
+    claim = {"$ref": "#/$defs/CitedClaim"}
+    for name in ("summary", "hypothesis"):
+        assert fields[name]["anyOf"] == [claim, {"type": "null"}]
+    for name in ("observations", "recommended_actions"):
+        assert fields[name]["items"] == claim
+    claim_fields = schema["$defs"]["CitedClaim"]["properties"]
+    assert set(claim_fields) == {"text", "citations"}
+    assert claim_fields["citations"]["minItems"] == 1
+    assert claim_fields["citations"]["items"]["pattern"] == "^E[1-9][0-9]*$"
+    assert "never in prose" in body["instructions"]
+
+
 def test_tool_documentation_reaches_responses_request():
     _, _, requests = execute(response(message(ABSTAIN)))
     tools = {tool["name"]: tool for tool in requests[0][1]["tools"]}
@@ -175,8 +208,8 @@ def test_native_call_then_structured_finish():
     }
     reasoning = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "discard-me"}
     state, decisions, requests = execute(response(reasoning, function(), usage=usage), response(message(FINISH)))
-    assert state.termination_reason == "complete" and state.citations == ("E1",)
-    assert state.answer == FINISH["answer"]
+    assert state.termination_reason == "finished" and state.citations == ("E1",)
+    assert state.brief.model_dump(mode="json") == BRIEF
     assert len(state.tool_calls) == 1 and len(decisions) == len(requests) == 2
     first, second = decisions
     assert first.model == MODEL == Settings().openai_model
@@ -216,7 +249,7 @@ def test_reasoning_effort_in_each_serialized_request(monkeypatch, model, effort)
         response(message(FINISH), usage={"input_tokens": 120, "output_tokens": 30}),
         model=settings.openai_model, reasoning_effort=settings.openai_reasoning_effort,
     )
-    assert state.termination_reason == "complete"
+    assert state.termination_reason == "finished" and state.brief.resolution == "complete"
     assert len(requests) == len(decisions) == 2
     for (_, body, _), stats in zip(requests, decisions, strict=True):
         assert body["model"] == model
@@ -239,7 +272,16 @@ def test_configured_model_and_explicit_abstention(monkeypatch):
     monkeypatch.setenv("PLANTRACE_OPENAI_MODEL", "test-model")
     state, decisions, requests = execute(response(message(ABSTAIN)), model=Settings().openai_model)
     assert requests[0][1]["model"] == "test-model" and decisions[0].model == MODEL
-    assert state.termination_reason == "insufficient_evidence" and not state.tool_calls
+    assert state.termination_reason == "finished" and not state.tool_calls
+    assert state.brief.model_dump(mode="json") == ABSTAIN["brief"] and not state.citations
+
+
+def test_partial_provider_answer_is_a_successful_finish():
+    partial = BRIEF | {"resolution": "partial", "limitations": ["Delivery is unverified."]}
+    state, decisions, _ = execute(response(function()), response(message(FINISH | {"brief": partial})))
+    assert state.termination_reason == "finished" and state.citations == ("E1",)
+    assert state.brief.model_dump(mode="json") == partial
+    assert all(d.error is None for d in decisions)
 
 
 def test_application_controls_scope_and_last_decision():
@@ -249,7 +291,8 @@ def test_application_controls_scope_and_last_decision():
     state, decisions, requests = execute(
         *(response(unauthorized) for _ in range(4)), response(message(ABSTAIN))
     )
-    assert state.termination_reason == "insufficient_evidence" and len(decisions) == 5
+    assert state.termination_reason == "finished" and len(decisions) == 5
+    assert state.brief.resolution == "insufficient_evidence"
     assert [call.outcome for call in state.tool_calls] == ["unauthorized"] * 4
     assert requests[-1][1]["tools"] == []
 
@@ -275,17 +318,22 @@ def test_nullable_filters_preserve_false_and_use_local_validation():
     [function(arguments='{"month":"2025-09","cutoff":"2030-01-01"}')],
     [function(name="run_sql")], [message({"reason": "complete"})],
     [message({"action": "finish", "reason": "insufficient_evidence", "answer": "Unknown."})],
+    [message(FINISH | {"citations": ["E1"]})],
+    [message(FINISH | {"brief": {k: v for k, v in BRIEF.items() if k != "hypothesis"}})],
+    [message(FINISH | {"brief": BRIEF | {"summary": {"text": "Unsupported."}}})],
+    [message(FINISH | {"brief": BRIEF | {"hypothesis": {"text": "Maybe.", "citations": []}}})],
+    [message(ABSTAIN | {"brief": ABSTAIN["brief"] | {"limitations": ["Unknown [E999]."]}})],
     [message({"action": "tool", "name": "get_plan_context", "arguments": {"month": "2025-09"}})],
 ])
 def test_invalid_provider_output_never_dispatches(items):
     state, decisions, requests = execute(response(*items))
-    assert state.termination_reason == "invalid_decision" and state.answer is None
+    assert state.termination_reason == "invalid_decision" and state.brief is None
     assert not state.tool_calls and decisions[0].error == "invalid_response" and len(requests) == 1
 
 
 def test_unknown_citation_is_rejected_by_loop():
     state, _, _ = execute(response(message(FINISH)))
-    assert state.termination_reason == "invalid_decision" and state.answer is None
+    assert state.termination_reason == "invalid_decision" and state.brief is None
 
 
 @pytest.mark.parametrize("reply,category", [
@@ -307,7 +355,7 @@ def test_http_errors_have_no_hidden_retries(status):
     state, decisions, requests = execute(
         httpx.Response(status, json={"error": {"message": "sensitive"}}), reasoning_effort="low"
     )
-    assert state.termination_reason == "model_error" and state.answer is None
+    assert state.termination_reason == "model_error" and state.brief is None
     assert len(requests) == 1 and decisions[0].http_status == status
     assert decisions[0].error == "http_error"
     assert decisions[0].requested_reasoning_effort == "low"

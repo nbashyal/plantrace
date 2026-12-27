@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.models.evidence import CommentRevision, Evidence, PlanSnapshot, SearchHit, WorkItemIdentity
 from app.models.execution import RelationshipEvent
+from app.models.insights import ManagerBrief
 from app.models.investigation import (
     EvidenceRecord,
     ExecutionBudget,
@@ -264,8 +265,11 @@ class InvestigationState:
         self._depths = {scope.target: 0} if scope.target else {}
         self._loop_started = False
         self.termination_reason: TerminationReason | None = None
-        self.answer: str | None = None
-        self.citations: tuple[str, ...] = ()
+        self.brief: ManagerBrief | None = None
+
+    @property
+    def citations(self) -> tuple[str, ...]:
+        return self.brief.citations if self.brief else ()
 
     def begin(self) -> None:
         """A request may have only one decision loop."""

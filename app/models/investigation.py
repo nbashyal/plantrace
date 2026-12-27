@@ -63,8 +63,8 @@ EvidenceRecord = (
 )
 Rejection = Literal["invalid_arguments", "unauthorized", "duplicate", "budget_exhausted"]
 Outcome = Literal["success", "empty", "unavailable", "error"] | Rejection
-FinishReason = Literal["complete", "insufficient_evidence"]
-TerminationReason = FinishReason | Literal[
+TerminationReason = Literal[
+    "finished",
     "tool_calls", "model_decisions", "evidence_bytes", "deadline",
     "invalid_decision", "model_error", "tool_error", "cancelled",
 ]

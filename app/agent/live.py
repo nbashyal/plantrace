@@ -63,7 +63,7 @@ async def main() -> int:
         await run_investigation(dispatcher, adapter)
         print(json.dumps({
             "termination_reason": state.termination_reason,
-            "answer": state.answer,
+            "brief": state.brief.model_dump(mode="json") if state.brief else None,
             "citations": state.citations,
             "tool_calls": [
                 {"name": call.name, "outcome": call.outcome, "aliases": call.evidence_aliases}
@@ -72,7 +72,7 @@ async def main() -> int:
             "evidence_bytes": state.registry.bytes_used,
             "decisions": [asdict(stats) for stats in adapter.decisions],
         }, indent=2))
-        return 0 if state.termination_reason in ("complete", "insufficient_evidence") else 1
+        return 0 if state.termination_reason == "finished" else 1
 
 
 if __name__ == "__main__":

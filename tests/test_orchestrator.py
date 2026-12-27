@@ -20,8 +20,17 @@ MONTH = date(2025, 9, 1)
 CUTOFF = datetime(2025, 10, 1, tzinfo=UTC)
 PLAN = {"action": "tool", "name": "get_plan_context", "arguments": {"month": "2025-09"}}
 SEARCH = {"action": "tool", "name": "search_evidence", "arguments": {"query": "maintenance"}}
-FINISH = {"action": "finish", "reason": "complete", "answer": "Maintenance was planned.", "citations": ["E1"]}
-ABSTAIN = {"action": "finish", "reason": "insufficient_evidence", "answer": "Delivery is unknown."}
+SUMMARY = {"text": "September includes maintenance.", "citations": ["E1"]}
+BRIEF = {
+    "resolution": "complete", "summary": SUMMARY,
+    "observations": [{"text": "The plan lists maintenance.", "citations": ["E1"]}],
+    "recommended_actions": [], "limitations": [],
+}
+FINISH = {"action": "finish", "brief": BRIEF}
+ABSTAIN = {"action": "finish", "brief": {
+    "resolution": "insufficient_evidence", "summary": None, "observations": [],
+    "hypothesis": None, "recommended_actions": [], "limitations": ["Delivery is unknown."],
+}}
 
 
 def dispatcher(*, clock=None, **limits):
@@ -57,7 +66,8 @@ def test_model_controls_order_and_sees_accumulated_aliases():
     tools = dispatcher()
     model = ScriptedModel(SEARCH, PLAN, FINISH)
     state = asyncio.run(run_investigation(tools, model))
-    assert state.termination_reason == "complete" and state.answer == FINISH["answer"]
+    assert state.termination_reason == "finished" and state.brief.resolution == "complete"
+    assert state.brief.summary.text == SUMMARY["text"] and state.brief.hypothesis is None
     assert state.citations == ("E1",)
     assert [call.name for call in state.tool_calls] == ["search_evidence", "get_plan_context"]
     assert all(isinstance(call, ToolCallRecord) for call in state.tool_calls)
@@ -90,7 +100,7 @@ def test_feedback_drives_next_action_and_model_cannot_grant_itself_access():
         return FINISH
 
     state = asyncio.run(run_investigation(tools, decide))
-    assert state.termination_reason == "complete"
+    assert state.termination_reason == "finished" and state.brief.resolution == "complete"
     assert [call.outcome for call in state.tool_calls] == ["unauthorized", "success"]
     assert state.scope.target is None and not state.discovered_targets
     assert state.remaining()["tool_calls"] == 2
@@ -105,8 +115,29 @@ def test_rejected_calls_are_bounded_and_fifth_decision_can_abstain():
     assert [c.outcome for c in state.tool_calls] == ["invalid_arguments", "success", "duplicate", "success"]
     assert model.views[-1]["tools"] == []
     assert state.remaining()["model_decisions"] == state.remaining()["tool_calls"] == 0
-    assert state.termination_reason == "insufficient_evidence"
-    assert state.answer == ABSTAIN["answer"] and not state.citations
+    assert state.termination_reason == "finished" and not state.citations
+    assert state.brief.model_dump(mode="json") == ABSTAIN["brief"]
+
+
+def test_abstention_needs_no_evidence_or_tools():
+    state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(ABSTAIN)))
+    assert state.termination_reason == "finished" and not state.tool_calls
+    assert state.brief.resolution == "insufficient_evidence"
+    assert state.brief.summary is None and not state.citations and not state.registry.compact()
+
+
+def test_partial_brief_preserves_claims_and_first_citation_order():
+    brief = BRIEF | {
+        "resolution": "partial",
+        "summary": {"text": "Maintenance has no confirmed schedule.", "citations": ["E2", "E1"]},
+        "hypothesis": {"text": "Scheduling may still be underway.", "citations": ["E2"]},
+        "recommended_actions": [{"text": "Confirm the schedule.", "citations": ["E2"]}],
+        "limitations": ["The delivery date remains unknown."],
+    }
+    state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, FINISH | {"brief": brief})))
+    assert state.termination_reason == "finished"
+    assert state.brief.model_dump(mode="json") == brief
+    assert state.citations == ("E2", "E1")
 
 
 @pytest.mark.parametrize("limits,reason,decisions,calls", [
@@ -119,19 +150,43 @@ def test_rejected_calls_are_bounded_and_fifth_decision_can_abstain():
 def test_explicit_limits_preserve_prior_evidence(limits, reason, decisions, calls):
     model = ScriptedModel(PLAN, SEARCH)
     state = asyncio.run(run_investigation(dispatcher(**limits), model))
-    assert state.termination_reason == reason and state.answer is None
+    assert state.termination_reason == reason and state.brief is None and not state.citations
     assert len(model.views) == decisions and len(state.tool_calls) == calls
     assert bool(state.registry.compact()) == (calls == 1 and reason != "evidence_bytes")
 
 
 @pytest.mark.parametrize("invalid", [
     [PLAN, SEARCH], PLAN | {"extra": True}, FINISH | {"citations": []},
-    FINISH | {"citations": ["E999"]}, FINISH | {"reason": "deadline"},
+    FINISH | {"brief": BRIEF | {"resolution": "deadline"}},
+    FINISH | {"brief": BRIEF | {"citations": ["E1"]}},
+    FINISH | {"brief": BRIEF | {"summary": None}},
+    FINISH | {"brief": BRIEF | {"observations": []}},
+    FINISH | {"brief": BRIEF | {"resolution": "partial"}},
+    FINISH | {"brief": BRIEF | {"resolution": "partial", "limitations": ["  "]}},
+    FINISH | {"brief": ABSTAIN["brief"] | {"limitations": []}},
+    FINISH | {"brief": ABSTAIN["brief"] | {"summary": SUMMARY}},
+    FINISH | {"brief": BRIEF | {"limitations": ["Timing is uncertain [E999]."]}},
 ])
 def test_invalid_decision_cannot_execute_or_publish_answer(invalid):
     state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, invalid)))
     assert state.termination_reason == "invalid_decision"
-    assert len(state.tool_calls) == 1 and state.answer is None and not state.citations
+    assert len(state.tool_calls) == 1 and state.brief is None and not state.citations
+
+
+@pytest.mark.parametrize("field", ["summary", "observations", "hypothesis", "recommended_actions"])
+@pytest.mark.parametrize("claim", [
+    {"text": "Missing citations."}, SUMMARY | {"text": "  "}, SUMMARY | {"citations": []},
+    SUMMARY | {"citations": [""]}, SUMMARY | {"citations": ["E1", "E999"]},
+    SUMMARY | {"text": "Maintenance [E999]."}, SUMMARY | {"text": "Maintenance (E1, E2)."},
+    SUMMARY | {"text": "Maintenance [1]."},
+])
+def test_invalid_claim_rejects_entire_brief(field, claim):
+    value = [claim] if field in ("observations", "recommended_actions") else claim
+    finish = FINISH | {"brief": BRIEF | {field: value}}
+    state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, finish)))
+    assert state.termination_reason == "invalid_decision"
+    assert state.brief is None and not state.citations
+    assert state.registry.resolve("E1").retrieval_text == "Maintenance is planned."
 
 
 def test_deadline_rechecked_after_model_returns():
@@ -176,8 +231,8 @@ def test_cancellation_marks_state_and_propagates():
 def test_model_and_dispatch_failures_are_sanitized():
     model = AsyncMock(side_effect=RuntimeError("private details"))
     failed = asyncio.run(run_investigation(dispatcher(), model))
-    assert failed.termination_reason == "model_error" and failed.answer is None
+    assert failed.termination_reason == "model_error" and failed.brief is None
     tools = dispatcher()
     tools.dispatch = AsyncMock(side_effect=RuntimeError("private details"))
     failed = asyncio.run(run_investigation(tools, ScriptedModel(PLAN)))
-    assert failed.termination_reason == "tool_error" and failed.answer is None
+    assert failed.termination_reason == "tool_error" and failed.brief is None

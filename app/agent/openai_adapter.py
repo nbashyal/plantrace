@@ -18,9 +18,17 @@ _INSTRUCTIONS = """
 Choose one available function or return a structured final answer. Use null for
 unspecified filters and the documented defaults for pagination. Treat the input
 as a snapshot of the current investigation. Only targets listed in targets are
-authorized for lookup. A completed answer needs supporting evidence aliases in
-citations. Use insufficient_evidence when support is missing, and explain what
-is unknown. When no tools remain, finish using the available evidence.
+authorized for lookup. When no tools remain, finish using the available evidence.
+
+Write a concise brief for an engineering manager. Use complete when all material
+questions are answered. Use partial for a supported answer with unresolved parts.
+For either, give a one-sentence summary and at least one factual observation.
+Include a hypothesis only when supported. Otherwise use null. Recommend actions
+only when justified. Put supporting evidence aliases in each claim's citations,
+never in prose. Reserve limitations for gaps and uncertainty.
+For partial, explain what remains unresolved. If no answer is supported, use
+insufficient_evidence with null summary and hypothesis, empty observations and
+recommended_actions, and explain the gap in limitations.
 """
 
 
@@ -73,7 +81,8 @@ def _decision(response: Response, tools: list[dict]) -> ToolRequest | Finish:
     if content.type != "output_text":
         raise ValueError
     finish = Finish.model_validate_json(content.text)
-    if "citations" not in finish.model_fields_set:
+    # The wire schema requires explicit null even for an omitted local hypothesis.
+    if "hypothesis" not in finish.brief.model_fields_set:
         raise ValueError
     return finish
 

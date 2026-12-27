@@ -274,7 +274,7 @@ def test_custom_limits_and_termination(data):
         investigation.record_tool("page", {}, "empty")
     with pytest.raises(BudgetExceeded, match="graph_hops"):
         investigation.discover(NEXT, via=UI)
-    investigation.termination_reason = "complete"
+    investigation.termination_reason = "finished"
     with pytest.raises(RuntimeError, match="terminated"):
         investigation.registry.register(data["metric"])
     assert not investigation.registry.compact()

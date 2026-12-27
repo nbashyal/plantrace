@@ -39,9 +39,15 @@ option. Setting `none` requests that level explicitly.
 
 Each decision uses a fresh snapshot of the investigation, with SDK retries disabled
 and response storage disabled. The existing limits allow up to five decisions and
-four tool calls within 30 seconds. The JSON result includes the termination reason,
-answer, citations, tool outcomes and per-decision model, latency, token counts and
-sanitized error information. For HTTP failures, diagnostics may include the
+four tool calls within 30 seconds. A successful run reports `termination_reason`
+as `finished`. The brief's `resolution` is `complete`, `partial` or
+`insufficient_evidence`. Partial results explain the gaps. Abstentions contain
+limitations without claims. Failures and exhausted budgets return a null brief.
+Each claim cites registered evidence aliases. The CLI derives overall citations
+in first-use order. Alias validation alone cannot verify a claim's meaning.
+
+The JSON result also includes tool outcomes and per-decision model, latency,
+token counts and sanitized error information. For HTTP failures, diagnostics may include the
 provider error code, parameter and request ID when available and safe to display.
 Each decision records the requested effort and any reported reasoning token
 count. Missing usage fields are null. Add input and
