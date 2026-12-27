@@ -2,7 +2,9 @@
 
 Run `make start` from this directory with Make and Docker Compose v2 or later. Open the [engineering review dashboard](http://localhost:8010/), [Swagger UI](http://localhost:8010/docs) or [the OpenAPI schema](http://localhost:8010/openapi.json). Docker builds the React and TypeScript dashboard with Node 24, serves it from the Python 3.12 API and runs PostgreSQL 16. The first build needs access to the base images, npm and Python packages. No host Node, Python or FlowLens installation is required.
 
-The dashboard opens on September versus August 2025. Select a metric to inspect its sources or search recurring work items.
+The dashboard opens on September versus August 2025. Select a metric to inspect its sources or search recurring work items. **Ask PlanTrace** lets you prepare a question and choose a date. Only **Investigate** in Live AI mode submits a paid request. Changing either dashboard month clears the current review.
+
+Dates include the selected day in UTC. The frozen dataset’s latest GitHub revision is April 29, 2026. Coverage varies by item and plans may include later edits.
 
 | Command | Effect |
 |---|---|

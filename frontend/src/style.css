@@ -30,8 +30,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 }
 .wrap { width: min(1160px, 92%); margin: auto }
 .top { border-bottom: 1px solid var(--line); background: white }
-.top .wrap,.brand,.repo,.tools,.toolbar,.period,.picker,.hero-links,.metric-title,.reading,
-.panel-head,.rec-links,footer,footer button,.drawer header,.plan-link,.find {
+.top .wrap,.brand,.repo,.tools,.status,.toolbar,.period,.picker,.hero-links,.metric-title,.reading,
+.panel-head,.rec-links,footer,footer button,.drawer header,.plan-link,.find,.answer-link,.ask-link {
   display: flex;
   align-items: center;
 }
@@ -40,6 +40,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .repo { margin-left: 24px; padding: 3px 0 3px 24px; border-left: 1px solid var(--line); gap: 8px; font-size: 14px; font-weight: 520; color: #45516a }
 .repo svg { fill: var(--ink); color: var(--ink); stroke-width: 1.4 }
 .tools { margin-left: auto; gap: 17px }
+.status { gap: 7px; color: var(--muted); font-size: 13px; font-weight: 500 }
+.status i { background: #8794a9; width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 0 3px #eef1f6 }
+.status .online { background: #0c9987; box-shadow: 0 0 0 3px #def8f2 }
 .primary,.secondary,.icon-btn,.subtle,.source,.hero-links button,.back {
   display: inline-flex;
   align-items: center;
@@ -181,7 +184,8 @@ h2 { font-size: 18px; font-weight: 660; letter-spacing: -.55px }
 footer { color: #69768f; font-size: 12px; padding: 23px 1px 28px; justify-content: space-between; gap: 12px; flex-wrap: wrap }
 footer b { font-weight: 550 }
 footer button { gap: 6px }
-.notice { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 35px 20px; color: var(--muted) }
+.notice,.answer-link { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 35px 20px; color: var(--muted) }
+.answer-link { max-width: 100%; overflow-wrap: anywhere; color: var(--primary); font-weight: 570; font-size: 14px; margin-top: 20px; padding: 16px; text-align: left }
 .spin { animation: spin 1.3s linear infinite }
 @keyframes spin { to {transform: rotate(360deg)} }
 
@@ -221,6 +225,50 @@ thead th { color: var(--ink); font-weight: 650 }
 .find input { border: none; width: 100%; min-width: 0 }
 .target-line { padding: 10px 0; border-bottom: 1px solid #e9eaf1 }
 .target-line small { margin: 0 }
+form label { display:block; margin:16px 0 6px; color:var(--ink); font-weight:630; font-size:15px; letter-spacing:-.3px }
+form input, form textarea, form select { display:block; resize:vertical; background:white; line-height:1.5 }
+form select { min-height:43px }
+form .primary { margin: 10px 0 3px; width:100%; min-height:43px }
+form .subtle { font-size:inherit }
+.scope,.support { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:580; color:var(--primary) }
+.scope,.support { flex-wrap:wrap }
+.scope button,.resolution { margin-left:auto }
+.calendar { display:flex; gap:8px; margin-top:9px }
+.calendar input { min-width:0 }
+.calendar span { position:relative; flex:0 0 44px; display:grid; place-items:center; background:#f0f1ff; color:var(--primary); border-radius:9px }
+.calendar span:focus-within { outline:3px solid #7c9cff }
+.calendar input[type=date] { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer }
+.calendar input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; padding:0; margin:0; cursor:pointer }
+.calendar input[aria-invalid=true]:not(:placeholder-shown) { border-color:#b4314b }
+.pending,.next,.caution { border-radius:11px; background:#f4f5ff; padding:14px 16px; margin:16px 0 }
+.ask-link small { margin:0 }
+.pending p { margin-top: 10px }
+.ask-link { gap: 8px; justify-content: space-between; width: 100%; padding: 10px 0; border-bottom: 1px solid var(--line); text-align: left }
+.ask-link:hover,.back { color: var(--primary) }
+.back { margin: 12px 0 }
+.error { color: #ac2942; padding-top: 16px }
+.alias { display: inline-block; vertical-align: middle; color: #4244ce; font-size: 12px; font-weight: 650; background: #edeefe; padding: 1px 6px; border-radius: 5px; margin: 2px }
+button.alias:hover { background: #dfe2ff }
+.evidence-list summary { text-transform: capitalize }
+.evidence-list details { margin: 10px 0; padding: 12px 15px; border: 1px solid var(--line); border-radius: 10px }
+.evidence-list summary { font-weight: 620; color: var(--primary) }
+details[open] > summary { margin-bottom: 12px }
+
+.resolution { color:#48536b; border-radius:16px; background:#eef1f8; padding:3px 10px; font-size:12px }
+.brief > h3 { margin-top:16px; line-height:1.48 }
+.support { color:#13716a; justify-content:space-between }
+.next h3 { color:#3838b2; font-size:14px }
+.caution { background:#fff8e9; color:#704c1c; font-size:13px }
+.brief p:last-child { margin-bottom:0 }
+.caution p { margin:4px 0 8px }
+.next p { margin-bottom:4px }
+.brief .alias { vertical-align:baseline; white-space:nowrap }
+.brief > .secondary { margin-bottom:20px }
+.brief > details { border-top:1px solid var(--line); padding:13px 0 }
+.brief summary { color:var(--ink); font-weight:600 }
+.next summary,.caution summary { margin-top:10px; color:inherit; font-size:13px }
+.brief dl { display:grid; grid-template-columns:auto 1fr; gap:8px }
+.brief dd { text-align:right; margin:0; font-weight:600 }
 @media(max-width:1100px) {
   .metric { padding: 18px }
   .reading strong { font-size: 30px }
@@ -271,9 +319,11 @@ thead th { color: var(--ink); font-weight: 650 }
   .counts { font-size: 13px }
   .trend { display: block; width: min(30%,128px); bottom: 20px; right: 19px }
   .tools { gap: 10px }
+  .top .icon-btn { display: none }
   .top .wrap { min-height: 62px }
   .brand { font-size: 18px; gap: 7px }
   .brand img { width: 29px; height: 29px }
+  .status { font-size: 11px }
   .top .primary { font-size: 12px; padding: 0 11px; min-height: 36px }
   .metrics,.two-col { margin-top: 14px }
 }
@@ -294,6 +344,7 @@ thead th { color: var(--ink); font-weight: 650 }
   .panel-head .subtle { font-size: 12px }
   .composition td small { display:block; width:auto }
   .recommendation p { font-size: 14px }
+  .status { font-size: 11px; padding: 9px 3px; gap: 6px }
   .drawer-body,.drawer header { padding: 18px }
   .tools { gap: 8px }
   .drawer-body input, .drawer-body textarea, form select { font-size: 16px }
@@ -307,6 +358,7 @@ thead th { color: var(--ink); font-weight: 650 }
   .panel-head .subtle svg { display: none }
   .metric { padding: 14px }
   .two-col .panel { padding: 16px }
+  .status { font-size:10px; gap:4px }
   .tools { gap:6px }
   .hero-links { gap: 6px }
   .trend { right: 11px; width: 26% }

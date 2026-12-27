@@ -65,6 +65,38 @@ interface Comparison {
   non_deferred_blocked_rate_delta_pp: number | null
 }
 export type Metrics = {metrics: Month; comparison: Comparison | null; recurrence: Recurrence}
+type Excerpt = {text: string; start_line: number | null; end_line: number | null; part: number}
+export type Evidence = {alias: string} & (
+  | {type: 'monthly_metrics'; values: Month}
+  | {type: 'period_comparison'; values: Comparison & {current: Month}}
+  | {type: 'target_recurrence'; values: Recurrence}
+  | (PlanSource & {type: 'checklist_item' | 'plan_intro' | 'plan_section'; month: string; excerpt: Excerpt;
+     linked_targets: Target[]; heading_path: string[]})
+  | {type: 'work_item' | 'comment'; source_url: string; target: Target; excerpts: Excerpt[];
+     created_at: string; updated_at: string | null}
+  | {type: 'execution_event'; event_type: string; target: Target; source_url: string;
+     occurred_at: string; updated_at: string | null; excerpt: string | null; milestone_title: string | null}
+  | {type: 'relationship'; source: Target; destination: Target; source_url: string; destination_url: string;
+     event_type: string; occurred_at: string; direction: string; timeline_owner: 'source' | 'destination'}
+)
+export type Claim = {text: string; citations: string[]}
+export type Assessment = Claim & {
+  confidence: {score: number; label: string; rationale: string; counterevidence: string[]; evidence_needed: string | null}
+}
+export interface Result {
+  scope: {month: string; compare_to: string | null; cutoff: string; target: Target | null}
+  brief: {
+    resolution: 'complete' | 'partial' | 'insufficient_evidence'
+    summary: Assessment | null
+    observations: Claim[]
+    hypothesis: Assessment | null
+    recommended_actions: Claim[]
+    limitations: string[]
+  }
+  evidence: Evidence[]
+  metadata: {requested_model: string; reported_model: string | null; tool_calls: number;
+    model_decisions: number; latency_ms: number}
+}
 
 export function summary({metrics: m, comparison}: Metrics) {
   const before = comparison?.baseline

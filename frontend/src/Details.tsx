@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {ArrowUpRight, Check, FileText, Search, X} from 'lucide-react'
 import {displayDay} from './dates.ts'
-import {identity, nameOf, percent, type Month, type PlanSource, type Recurrence} from './model.ts'
+import {identity, nameOf, percent, points, type Evidence, type Month, type PlanSource, type Recurrence} from './model.ts'
 
 export function Drawer({title, close, children}: {title: string; close: () => void; children: ReactNode}) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -77,12 +77,98 @@ export function Targets({data: r}: {data: Recurrence}) {
   </>
 }
 
-export function Guide() {
+function lines(start: number | null, end: number | null) {
+  if (start == null) return 'Title'
+  return start === end ? 'Line ' + start : 'Lines ' + start + '–' + end
+}
+
+function label(e: Evidence) {
+  switch (e.type) {
+    case 'plan_intro': return nameOf(e.month,false) + ' plan introduction'
+    case 'checklist_item':
+    case 'plan_section': return [e.heading_path.at(-1) || 'Plan', lines(e.excerpt.start_line, e.excerpt.end_line)].join(' · ')
+    case 'relationship': return e.event_type.replaceAll('_', ' ') + ' · #' + e.source.number + ' → #' + e.destination.number
+    case 'target_recurrence': return 'Recurring work items'
+    case 'execution_event': return e.event_type.replaceAll('_',' ') + ' · #' + e.target.number
+    case 'work_item':
+    case 'comment': return e.type.replace('_', ' ') + ' · #' + e.target.number
+    default: return e.type.replaceAll('_',' ')
+  }
+}
+
+function Passage({text}: {text: string}) {
+  const [original, setOriginal] = useState(false)
+  // Render only simple inline formatting. Links come from source metadata, never passage text.
+  const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\[\]\n]+\]\(https?:\/\/[^\s()]+\))/)
   return <>
+    <blockquote>{original ? text : parts.map((part,i) => {
+      if (i % 2 === 0) return part
+      if (part.startsWith('**')) return <strong key={i}>{part.slice(2,-2)}</strong>
+      if (part.startsWith('`')) return <code key={i}>{part.slice(1,-1)}</code>
+      return part.slice(1,part.indexOf(']'))
+    })}</blockquote>
+    {parts.length > 1 && <button className="subtle" onClick={() => setOriginal(!original)}>
+      {original ? 'Show formatted text' : 'Show original text'}
+    </button>}
+  </>
+}
+
+function EvidenceBody({item: e}: {item: Evidence}) {
+  switch (e.type) {
+    case 'period_comparison': return <>
+      <p>Overall change {points(e.values.overall_completion_rate_delta_pp)} · Non-deferred {points(e.values.non_deferred_completion_rate_delta_pp)}</p>
+      <MonthlyTable month={e.values.current} baseline={e.values.baseline}/></>
+    case 'monthly_metrics': return <MonthlyTable month={e.values}/>
+    case 'target_recurrence': return <Targets data={e.values}/>
+    case 'execution_event': return <>
+      <Source url={e.source_url}>{identity(e.target)}</Source>
+      <p>{e.event_type.replaceAll('_',' ')} · {e.occurred_at}</p>
+      {e.updated_at && e.updated_at !== e.occurred_at && <small>Updated {e.updated_at}</small>}
+      {e.milestone_title && <p>{e.milestone_title}</p>}
+      {e.excerpt && <Passage text={e.excerpt}/>}</>
+    case 'relationship': return <>
+      <Source url={e.source_url}>{identity(e.source)}</Source>
+      <p>{e.event_type.replaceAll('_', ' ')} →</p>
+      <Source url={e.destination_url}>{identity(e.destination)}</Source>
+      <small>{e.occurred_at} · {e.direction} · {e.timeline_owner} timeline</small></>
+    case 'comment': case 'work_item': return <>
+      <Source url={e.source_url}>{identity(e.target)}</Source>
+      <small>Created {e.created_at} {e.updated_at && '· Updated ' + e.updated_at}</small>
+      {e.excerpts.map((x,i) => <div key={i}><Passage text={x.text}/>
+        <small>Part {x.part} · {lines(x.start_line,x.end_line)}</small></div>)}</>
+    default: return <>
+      <Passage text={e.excerpt.text}/>
+      <small>{lines(e.excerpt.start_line, e.excerpt.end_line)} · Part {e.excerpt.part}</small>
+      <Plan src={e} month={e.month}/>
+      {e.linked_targets.map(t => <div key={identity(t)}>
+        <Source url={`https://github.com/${t.owner}/${t.repository}/issues/${t.number}`}>{identity(t)}</Source>
+      </div>)}</>
+  }
+}
+
+export function EvidenceList({evidence, selected}: {evidence: Evidence[]; selected?: string}) {
+  const ref = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {ref.current?.scrollIntoView({block: 'start'})}, [selected])
+  return <div className="evidence-list">{evidence.map(e => <details key={e.alias}
+    open={selected === e.alias} ref={selected === e.alias ? ref : undefined}>
+    <summary><span className="alias">{e.alias}</span> {label(e)}</summary>
+    <EvidenceBody item={e}/>
+  </details>)}</div>
+}
+
+export function Guide({hosted}: {hosted: boolean}) {
+  return <>
+    <h3>{hosted ? 'Live AI' : 'Metrics only'}</h3>
     <p>PlanTrace reviews public VS Code iteration plans from January through November 2025. Metrics are calculated locally from saved plans.</p>
+    <p>{hosted ? 'Choose Investigate to start one paid investigation. The question and selected public evidence go to OpenAI. Never include private information.'
+      : 'To ask new questions, follow “Optional hosted insights” in the README, then run make hosted and refresh this page.'}</p>
     <h3>Reading the review</h3>
     <p><Check size={15}/> Checked means marked in a plan. A check alone does not verify delivery. Deferred and blocked can overlap.</p>
     <p>Changes are in percentage points (pp). Trends show up to six months ending with the selected period. Select any card to inspect its calculations.</p>
+    <p>Issue and pull request history is sparse. Investigations include available history through the selected day in UTC. Plans are retrospective and may reflect later edits.</p>
+    <h3>Confidence in a claim</h3>
+    <p>The AI assesses the summary and hypothesis independently. The five levels describe strength of support, from speculative to established. They are not probabilities.</p>
+    <p>Open a citation to inspect its sources. Check that the evidence supports the interpretation before acting.</p>
     <a className="source" href="/docs" target="_blank" rel="noreferrer">API documentation <ArrowUpRight size={15}/></a>
   </>
 }

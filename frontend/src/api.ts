@@ -1,17 +1,37 @@
 import {useEffect, useState} from 'react'
-import {months, type Metrics} from './model.ts'
+import {months, type Metrics, type Result} from './model.ts'
 
 const errors: Record<number, string> = {
   404: 'No plan was found for this month.',
+  422: 'Check the question, dates and comparison period.',
+  502: 'The investigation could not produce a brief. Check live AI access or try again later.',
   503: 'The service is unavailable or busy. Try again later.',
+  504: 'The investigation timed out. Try a more focused question.',
 }
 
-async function request<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, {signal})
+async function request<T>(url: string, signal: AbortSignal, body?: object): Promise<T> {
+  const response = await fetch(url, {
+    signal,
+    ...(body && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
+  })
   if (!response.ok) {
+    const error = await response.json().catch(() => null)
+    if (['tool_calls','model_decisions','evidence_bytes'].includes(error?.termination_reason))
+      throw new Error('The investigation reached its limit. Try a narrower question.')
     throw new Error(errors[response.status] ?? 'Check your connection and try again.')
   }
   return response.json()
+}
+
+export async function available(signal: AbortSignal) {
+  const data = await request<{hosted_insights_available: boolean}>('/capabilities', signal)
+  return data.hosted_insights_available === true
+}
+
+export function investigate(question: string, month: string, compare: string, cutoff: string, signal: AbortSignal) {
+  return request<Result>('/insights', signal, {
+    question: question.trim(), month, compare_to: compare || null, cutoff, target: null,
+  })
 }
 
 function metrics(month: string, compare: string, signal: AbortSignal, details = false) {
