@@ -88,14 +88,29 @@ _CONTRACTS = {
 }
 
 
+def strict_schema(model: type[Arguments]) -> dict:
+    """Require every property on the wire. Optional filters already allow null."""
+    schema = model.model_json_schema()
+    for obj in (schema, *schema.get("$defs", {}).values()):
+        obj["required"] = list(obj["properties"])
+        for field in obj["properties"].values():
+            default = field.pop("default", None)
+            if default is not None:
+                description = field.get("description", "")
+                field["description"] = f"{description} Default value is {default}.".strip()
+            if "const" in field:
+                field["enum"] = [field.pop("const")]
+    return schema
+
+
 def tool_definitions() -> list[dict]:
-    """JSON function schemas. Optional arguments use application-side defaults."""
+    """Native function definitions. Local callers may still omit defaulted fields."""
     definitions = []
     for name, model in _CONTRACTS.items():
-        schema = model.model_json_schema()
+        schema = strict_schema(model)
         definitions.append({
             "type": "function", "name": name, "description": schema.pop("description"),
-            "parameters": schema, "strict": False,
+            "parameters": schema, "strict": True,
         })
     return definitions
 

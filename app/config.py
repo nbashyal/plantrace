@@ -1,5 +1,9 @@
+from typing import Literal
+
 from pydantic import PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh"]
 
 
 class Settings(BaseSettings):
@@ -10,3 +14,5 @@ class Settings(BaseSettings):
     db_user: str = "plantrace"
     pool_size: PositiveInt = 4
     ready_timeout: PositiveFloat = 2.0
+    openai_model: str = "gpt-5.4-mini"
+    openai_reasoning_effort: ReasoningEffort | None = None

@@ -10,6 +10,43 @@ Run `make start` from this directory with Make and Docker Compose v2 or later. O
 | `make test` | Start the database if needed and run pytest in a separate Docker image against the local socket. |
 | `make logs` | Follow the last 100 lines and new output from both services. |
 | `make stop` | Stop both services and retain the database volume. |
+| `make investigate` | Opt in to one hosted investigation using the local evidence and the OpenAI Responses API. |
+
+## Optional hosted investigation
+
+Normal startup, verification and tests need no OpenAI credentials. For
+`make investigate`, set `PLANTRACE_OPENAI_KEY_FILE` to the absolute host path
+of an existing key file outside the repository. The live Compose overlay requires
+this path and mounts the file as a read-only Docker secret in the one-off API
+container. Keep the key itself out of environment variables and shell arguments.
+This command sends the question, scope, tool history and selected evidence to
+OpenAI and may incur charges.
+
+```sh
+PLANTRACE_OPENAI_KEY_FILE="$HOME/.config/plantrace/openai_api_key" \
+QUESTION='How did completion change between the two months?' \
+MONTH=2025-09 COMPARE_TO=2025-08 CUTOFF=2025-11-26T00:00:00Z \
+make investigate
+```
+
+Supply a reporting month and an exclusive, timezone-aware execution cutoff.
+`COMPARE_TO` is optional and must be earlier than `MONTH`. To authorize a starting
+target, optionally set `TARGET` to a JSON object with `owner`, `repository` and
+integer `number`. Set `PLANTRACE_OPENAI_MODEL` to override the default `gpt-5.4-mini`.
+For GPT-5.4 and GPT-5.4 mini, `PLANTRACE_OPENAI_REASONING_EFFORT` accepts
+`none`, `low`, `medium`, `high` or `xhigh`. Leaving it unset omits the reasoning
+option. Setting `none` requests that level explicitly.
+
+Each decision uses a fresh snapshot of the investigation, with SDK retries disabled
+and response storage disabled. The existing limits allow up to five decisions and
+four tool calls within 30 seconds. The JSON result includes the termination reason,
+answer, citations, tool outcomes and per-decision model, latency, token counts and
+sanitized error information. For HTTP failures, diagnostics may include the
+provider error code, parameter and request ID when available and safe to display.
+Each decision records the requested effort and any reported reasoning token
+count. Missing usage fields are null. Add input and
+output tokens for the total. Input already includes cached tokens and output
+already includes reasoning tokens. PlanTrace sets no separate output token cap.
 
 ## Health checks
 

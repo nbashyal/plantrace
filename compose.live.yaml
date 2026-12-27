@@ -1,0 +1,8 @@
+services:
+  api:
+    secrets:
+      - openai_api_key
+
+secrets:
+  openai_api_key:
+    file: "${PLANTRACE_OPENAI_KEY_FILE:?Set PLANTRACE_OPENAI_KEY_FILE to the host key file path}"
