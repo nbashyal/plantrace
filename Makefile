@@ -2,10 +2,13 @@ PROJECT = plantrace-baseline
 COMPOSE = docker compose -p $(PROJECT) -f compose.yaml
 PSQL = psql -X -v ON_ERROR_STOP=1 -U plantrace -d plantrace
 
-.PHONY: start stop verify psql test logs investigate test-image eval eval-saved
+.PHONY: start stop verify psql test logs investigate test-image eval eval-saved hosted
 
 start:
 	$(COMPOSE) up -d --build --wait --wait-timeout 90
+
+hosted:
+	$(COMPOSE) -f compose.live.yaml up -d --build --wait --wait-timeout 90
 
 stop:
 	$(COMPOSE) stop
@@ -34,6 +37,5 @@ logs:
 investigate:
 	$(COMPOSE) up -d --wait db
 	$(COMPOSE) -f compose.live.yaml run --rm --no-deps --build -T \
-		-e QUESTION -e MONTH -e COMPARE_TO -e CUTOFF -e TARGET -e PLANTRACE_OPENAI_MODEL \
-		-e PLANTRACE_OPENAI_REASONING_EFFORT \
+		-e QUESTION -e MONTH -e COMPARE_TO -e CUTOFF -e TARGET \
 		api python -m app.agent.live

@@ -1,5 +1,12 @@
 services:
   api:
+    environment:
+      - PLANTRACE_HOSTED_ENABLED=true
+      - PLANTRACE_OPENAI_MODEL
+      - PLANTRACE_OPENAI_REASONING_EFFORT
+      - PLANTRACE_MAX_TOOL_CALLS
+      - PLANTRACE_MAX_MODEL_DECISIONS
+      - PLANTRACE_INSIGHTS_CONCURRENCY
     secrets:
       - openai_api_key
 

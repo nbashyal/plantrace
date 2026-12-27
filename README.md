@@ -11,17 +11,105 @@ Run `make start` from this directory with Make and Docker Compose v2 or later. O
 | `make eval` | Run the offline scripted evaluations, cutoff checks and evidence ablations. |
 | `make logs` | Follow the last 100 lines and new output from both services. |
 | `make stop` | Stop both services and retain the database volume. |
+| `make hosted` | Enable hosted investigations through `POST /insights` on the local API. |
 | `make investigate` | Opt in to one hosted investigation using the local evidence and the OpenAI Responses API. |
 
-## Optional hosted investigation
+## Optional hosted insights
 
-Normal startup, verification and tests need no OpenAI credentials. For
-`make investigate`, set `PLANTRACE_OPENAI_KEY_FILE` to the absolute host path
-of an existing key file outside the repository. The live Compose overlay requires
-this path and mounts the file as a read-only Docker secret in the one-off API
-container. Keep the key itself out of environment variables and shell arguments.
-This command sends the question, scope, tool history and selected evidence to
-OpenAI and may incur charges.
+Use `GET /metrics` independently for deterministic counts and rates. Use
+`POST /insights` for a management brief with cited findings, possible explanations
+and recommended actions. Normal startup, verification, tests and scripted
+evaluations need no OpenAI credentials. The HTTP tests mock provider traffic.
+
+For hosted HTTP or CLI use, set `PLANTRACE_OPENAI_KEY_FILE` to the absolute path
+of an existing file outside the repository, readable by the non-root API user.
+The live Compose overlay sets `PLANTRACE_HOSTED_ENABLED=true` and mounts the
+file as a read-only Docker secret only in the API container. Keep key contents
+out of environment variables and shell arguments. Each investigation sends the
+question, scope, tool history and selected evidence to OpenAI and may incur
+charges. There is no response cache. Keep the unauthenticated API on loopback.
+
+```sh
+export PLANTRACE_OPENAI_KEY_FILE="$HOME/.config/plantrace/openai_api_key"
+make hosted
+```
+
+Defaults are `gpt-5.4-mini`, unspecified reasoning effort, four tool calls and
+five model decisions. To start with the evaluation candidate instead, use the
+same exported key path and run
+
+```sh
+PLANTRACE_OPENAI_MODEL=gpt-5.4 PLANTRACE_OPENAI_REASONING_EFFORT=low \
+PLANTRACE_MAX_TOOL_CALLS=5 PLANTRACE_MAX_MODEL_DECISIONS=6 make hosted
+```
+
+Both configurations allow two graph hops, 64 KiB of model-facing evidence and
+30 seconds per investigation. `PLANTRACE_INSIGHTS_CONCURRENCY` defaults to two
+active investigations per process. Additional requests fail immediately.
+All three count settings require positive integers. Run `make start` to return
+to credential-free mode.
+
+### HTTP requests and results
+
+```sh
+curl -sS http://localhost:8010/insights -H 'Content-Type: application/json' \
+  -d '{"question":"How did checklist completion change?","month":"2025-09","compare_to":"2025-08","cutoff":"2025-11-26T00:00:00Z"}'
+curl -sS http://localhost:8010/insights -H 'Content-Type: application/json' \
+  -d '{"question":"What happened to October’s blocked Python work?","month":"2025-10","cutoff":"2025-11-26T00:00:00Z"}'
+```
+
+Supply 1–2,000 characters after trimming, a strict `YYYY-MM` month, an optional
+earlier `compare_to` and an ISO timestamp with `T` and a UTC offset or `Z`.
+The exclusive cutoff bounds execution history. Planning snapshots are
+retrospective. An optional `target` such as
+`{"owner":"microsoft","repository":"vscode-python-environments","number":938}`
+must match a direct checklist link in one of the requested plans. Unknown
+fields are rejected. The server controls model settings and budgets.
+
+HTTP 200 includes `termination_reason`, normalized `scope` (month starts and UTC),
+`brief`, `evidence` and `metadata`. Match claim citations and counterevidence to
+evidence aliases in first-use order. Metadata includes models, effort, calls,
+decisions, elapsed milliseconds and token totals. A missing measurement makes
+that total null. See [Swagger UI](http://localhost:8010/docs) for full schemas.
+
+These abbreviated responses come from scripted decisions over the frozen data.
+The comparison completed with a reproducible change in checklist completion.
+
+```json
+{"termination_reason":"finished","brief":{"resolution":"complete",
+  "summary":{"text":"Completion fell by 25.10 pp.","citations":["E1"],
+    "confidence":{"score":5,"label":"Established","rationale":"Computed from both plans.","counterevidence":[],"evidence_needed":null}}},
+ "evidence":[{"alias":"E1","type":"period_comparison"}]}
+```
+
+The October example has direct evidence for the merge and a gap in release coverage.
+
+```json
+{"termination_reason":"finished","brief":{"resolution":"partial",
+  "summary":{"text":"The replacement merged. Deployment is unverified.","citations":["E14"],
+    "confidence":{"score":5,"label":"Established","rationale":"The PR timeline records integration.","counterevidence":[],"evidence_needed":null}},
+  "limitations":["Partial timelines."]},
+ "evidence":[{"alias":"E14","type":"execution_event","occurred_at":"2025-11-25T20:09:51Z"}]}
+```
+
+An explicit abstention also returns 200 with `resolution: insufficient_evidence`,
+limitations, null summary and hypothesis, and no claims, scores or evidence.
+Operational errors return a safe `detail` and, when the loop failed, its
+`termination_reason`. They contain no brief. A failed tool call still permits
+a cited answer from other evidence. If the investigation instead abstains
+after a tool error, the endpoint reports dependency failure (503).
+
+| HTTP | Meaning |
+|---|---|
+| 404 / 422 | Reporting plan absent / invalid request, period order or target scope. |
+| 500 / 502 | Internal application failure / provider rejection, invalid decision or unresolved citation. |
+| 503 | Hosted mode disabled, saturation, unavailable dependency or exhausted `tool_calls`, `model_decisions` or `evidence_bytes`. |
+| 504 | Investigation deadline or upstream timeout. |
+
+If hosted initialization fails, metrics remain independent. Correct the
+configuration or dependency and restart the hosted API.
+
+### One-off CLI investigation
 
 ```sh
 PLANTRACE_OPENAI_KEY_FILE="$HOME/.config/plantrace/openai_api_key" \
@@ -39,8 +127,7 @@ For GPT-5.4 and GPT-5.4 mini, `PLANTRACE_OPENAI_REASONING_EFFORT` accepts
 option. Setting `none` requests that level explicitly.
 
 Each decision uses a fresh snapshot of the investigation, with SDK retries disabled
-and response storage disabled. The existing limits allow up to five decisions and
-four tool calls within 30 seconds. A successful run reports `termination_reason`
+and response storage disabled. A successful run reports `termination_reason`
 as `finished`. The brief's `resolution` is `complete`, `partial` or
 `insufficient_evidence`. Partial results explain the gaps. Abstentions contain
 limitations without claims. Failures and exhausted budgets return a null brief.
