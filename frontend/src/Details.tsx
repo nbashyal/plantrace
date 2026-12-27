@@ -158,10 +158,10 @@ export function EvidenceList({evidence, selected}: {evidence: Evidence[]; select
 
 export function Guide({hosted}: {hosted: boolean}) {
   return <>
-    <h3>{hosted ? 'Live AI' : 'Metrics only'}</h3>
+    <h3>{hosted ? 'Live AI' : 'Demo mode'}</h3>
     <p>PlanTrace reviews public VS Code iteration plans from January through November 2025. Metrics are calculated locally from saved plans.</p>
     <p>{hosted ? 'Choose Investigate to start one paid investigation. The question and selected public evidence go to OpenAI. Never include private information.'
-      : 'To ask new questions, follow “Optional hosted insights” in the README, then run make hosted and refresh this page.'}</p>
+      : 'Open the recorded September brief to explore an earlier AI investigation. To ask new questions, follow “Optional hosted insights” in the README, then run make hosted and refresh this page.'}</p>
     <h3>Reading the review</h3>
     <p><Check size={15}/> Checked means marked in a plan. A check alone does not verify delivery. Deferred and blocked can overlap.</p>
     <p>Changes are in percentage points (pp). Trends show up to six months ending with the selected period. Select any card to inspect its calculations.</p>

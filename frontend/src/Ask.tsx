@@ -1,9 +1,11 @@
 import {useRef} from 'react'
-import {ArrowRight, CalendarDays, ChevronRight, LoaderCircle, X} from 'lucide-react'
+import {ArrowRight, CalendarDays, ChevronRight, History, LoaderCircle, X} from 'lucide-react'
 import {displayDay, investigationDay, latestDay, resultDay, type When} from './dates.ts'
 import {nameOf, type Result} from './model.ts'
+import saved from './september.json'
 
-export type Answer = {question: string; result: Result}
+export type Answer = {question: string; result: Result; recorded?: boolean}
+export const recorded: Answer = {...saved, result: saved.result as Result, recorded: true}
 export type Draft = {month: string; compare: string; question: string; when: When; custom: string}
 export function revisit({question,result: {scope}}: Answer): Draft {
   return {month:scope.month.slice(0,7), compare:scope.compare_to?.slice(0,7) ?? '',
@@ -18,9 +20,9 @@ const python = 'Does the October Python environments blocker still require escal
 const suggestions = ['What explains the change in completion?', 'Which blockers deserve management attention?',
   'What recurring work should we reconsider?', 'What should we prioritize next iteration?']
 
-export function Ask({draft, update, month, compare, hosted, submit, cancel, pending, failure, guide}: {
+export function Ask({draft, update, month, compare, hosted, submit, cancel, pending, failure, example, guide}: {
   draft: Draft; update: (draft: Draft) => void; month: string; compare: string; hosted: boolean
-  submit: () => void; cancel: () => void; pending: boolean; failure: string; guide: () => void
+  submit: () => void; cancel: () => void; pending: boolean; failure: string; example: () => void; guide: () => void
 }) {
   const questionField = useRef<HTMLTextAreaElement>(null)
   const {question, when, custom} = draft
@@ -75,6 +77,8 @@ export function Ask({draft, update, month, compare, hosted, submit, cancel, pend
           <small>New questions require Live AI. <button type="button" className="subtle" onClick={guide}>How to enable it</button></small>}
       </form>
       {failure && <p className="error" role="alert">{failure}</p>}
+      {!hosted && <button className="example" onClick={example}><History size={20}/>
+        <span><b>View recorded September brief</b><small>September vs August 2025 · Saved example</small></span><ChevronRight size={17}/></button>}
       <h3>Suggested investigations</h3>
       {suggestions.slice(compare ? 0 : 1).map(q => <button className="ask-link" key={q} onClick={() => suggest(q)}>{q}<ChevronRight size={16}/></button>)}
       <button className="ask-link" onClick={() => suggest(python)}>

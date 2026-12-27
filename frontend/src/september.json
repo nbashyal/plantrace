@@ -1,0 +1,475 @@
+{
+  "question": "How did completion change between August and September, what evidence might explain the difference, and what should an engineering manager do next?",
+  "result": {
+    "scope": {
+      "month": "2025-09-01",
+      "compare_to": "2025-08-01",
+      "cutoff": "2025-11-26T00:00:00Z",
+      "target": null
+    },
+    "brief": {
+      "resolution": "partial",
+      "summary": {
+        "text": "Completion fell sharply from August to September: overall completion dropped from 55/106 (51.9%) to 15/56 (26.8%), and non-deferred completion dropped from 55/85 (64.7%) to 15/37 (40.5%); the strongest direct explanatory evidence is that September was planned as a shorter continuation month with only one development week and no added scope, while many sampled September items remained explicitly unchecked and in progress.",
+        "citations": [
+          "E1",
+          "E3",
+          "E14",
+          "E15",
+          "E16",
+          "E17",
+          "E18",
+          "E19",
+          "E20"
+        ],
+        "confidence": {
+          "score": 4,
+          "rationale": "The completion change is directly computed in the monthly metrics, and the September plan explicitly says the iteration had only one development week and continued August work without additions. Sampled unchecked rows corroborate that multiple items remained in progress. Limits: only one page of unchecked September rows was retrieved, and no execution histories were examined, so causation is supported but not fully verified item-by-item.",
+          "counterevidence": [],
+          "evidence_needed": "Full September checklist coverage and linked execution history for repeated items would test whether the lower completion was mainly due to reduced available development time, carry-over scope, or other factors such as blocking and reprioritization.",
+          "label": "Strong"
+        }
+      },
+      "observations": [
+        {
+          "text": "September had fewer planned rows than August (56 vs 106) but far fewer checked rows (15 vs 55), producing a 25.1 percentage-point drop in overall completion and a 24.2 percentage-point drop in non-deferred completion.",
+          "citations": [
+            "E1"
+          ]
+        },
+        {
+          "text": "September's plan states it was a 4-week iteration, a continuation of the August plan without additions, with only 1 development week because the second week was reserved for planning and engineering conversations.",
+          "citations": [
+            "E3"
+          ]
+        },
+        {
+          "text": "Deferral increased in September: 19/56 rows were deferred (33.9%) versus 21/106 (19.8%) in August, a rise of 14.1 percentage points.",
+          "citations": [
+            "E1"
+          ]
+        },
+        {
+          "text": "Most September targets were repeats from August: 46 of 51 distinct current targets also appeared in the prior month, a 90.2% recurrence rate.",
+          "citations": [
+            "E2"
+          ]
+        },
+        {
+          "text": "Among the sampled September unchecked rows, several items were explicitly marked in progress, spanning Code Editor, Settings, Python, and Terminal work, and one sampled item was explicitly marked blocked.",
+          "citations": [
+            "E14",
+            "E15",
+            "E16",
+            "E17",
+            "E18",
+            "E19",
+            "E20",
+            "E23"
+          ]
+        }
+      ],
+      "hypothesis": {
+        "text": "The most likely explanation for September's lower completion is a combination of reduced execution capacity during the iteration and heavy carry-over work from August, with some additional drag from deferred and at least isolated blocked work.",
+        "citations": [
+          "E1",
+          "E2",
+          "E3",
+          "E23"
+        ],
+        "confidence": {
+          "score": 3,
+          "rationale": "This explanation fits direct planning context, the high recurrence rate, the increase in deferrals, and sampled blocked/in-progress rows. However, the available evidence does not prove how much each factor contributed, and execution history was not reviewed to rule out other explanations such as scope complexity or reprioritization.",
+          "counterevidence": [],
+          "evidence_needed": "Per-target histories and full checklist status distribution would help distinguish capacity effects from complexity, blockers, or priority changes.",
+          "label": "Moderate"
+        }
+      },
+      "recommended_actions": [
+        {
+          "text": "Re-baseline the next iteration around demonstrated capacity: if development time is similarly constrained, reduce committed non-deferred scope and explicitly separate carry-over from new commitments.",
+          "citations": [
+            "E1",
+            "E2",
+            "E3"
+          ]
+        },
+        {
+          "text": "Review recurring unchecked September targets first, especially the explicitly blocked item and the in-progress carry-over work, to decide whether each should be unblocked, deferred intentionally, or descoped.",
+          "citations": [
+            "E2",
+            "E14",
+            "E15",
+            "E16",
+            "E17",
+            "E18",
+            "E19",
+            "E20",
+            "E23"
+          ]
+        },
+        {
+          "text": "Ask owners to classify why major carry-over items remained unchecked (capacity, dependency, technical complexity, or priority change), because current evidence supports several plausible explanations but does not distinguish them conclusively.",
+          "citations": [
+            "E2",
+            "E3",
+            "E14",
+            "E15",
+            "E16",
+            "E17",
+            "E18",
+            "E19",
+            "E20",
+            "E23"
+          ]
+        }
+      ],
+      "limitations": [
+        "Only the first page of September unchecked checklist rows was retrieved; unchecked-item evidence is therefore illustrative, not exhaustive.",
+        "No target execution histories or comments were queried, so delivery status, timing, and blocker causes were not verified beyond plan/checklist text.",
+        "Checklist check marks and unchecked states describe planning observations, not definitive implementation or release outcomes.",
+        "Because September was described as a continuation of August work, recurrence alone cannot prove items were unfinished for the same reason or that carry-over directly caused the lower completion rate."
+      ]
+    },
+    "evidence": [
+      {
+        "alias": "E1",
+        "type": "period_comparison",
+        "values": {
+          "baseline": {
+            "month": "2025-08-01",
+            "status": "available",
+            "sources": [
+              {
+                "source_url": "https://github.com/microsoft/vscode/issues/260895",
+                "snapshot_id": 8,
+                "observed_at": "2026-12-21T00:59:48.728307Z",
+                "retrospective": true
+              }
+            ],
+            "total_rows": 106,
+            "checked_rows": 55,
+            "deferred_rows": 21,
+            "non_deferred_rows": 85,
+            "checked_non_deferred_rows": 55,
+            "blocked_rows": 2,
+            "blocked_non_deferred_rows": 0,
+            "overall_completion_rate": 0.5188679245283019,
+            "non_deferred_completion_rate": 0.6470588235294118,
+            "deferral_rate": 0.19811320754716982,
+            "non_deferred_blocked_rate": 0.0
+          },
+          "total_rows_delta": -50,
+          "checked_rows_delta": -40,
+          "deferred_rows_delta": -2,
+          "non_deferred_rows_delta": -48,
+          "checked_non_deferred_rows_delta": -40,
+          "blocked_rows_delta": 1,
+          "blocked_non_deferred_rows_delta": 1,
+          "overall_completion_rate_delta_pp": -25.101078167115904,
+          "non_deferred_completion_rate_delta_pp": -24.165341812400637,
+          "deferral_rate_delta_pp": 14.117250673854448,
+          "non_deferred_blocked_rate_delta_pp": 2.7027027027027026,
+          "current": {
+            "month": "2025-09-01",
+            "status": "available",
+            "sources": [
+              {
+                "source_url": "https://github.com/microsoft/vscode/issues/266653",
+                "snapshot_id": 9,
+                "observed_at": "2026-12-21T00:59:48.726115Z",
+                "retrospective": true
+              }
+            ],
+            "total_rows": 56,
+            "checked_rows": 15,
+            "deferred_rows": 19,
+            "non_deferred_rows": 37,
+            "checked_non_deferred_rows": 15,
+            "blocked_rows": 3,
+            "blocked_non_deferred_rows": 1,
+            "overall_completion_rate": 0.26785714285714285,
+            "non_deferred_completion_rate": 0.40540540540540543,
+            "deferral_rate": 0.3392857142857143,
+            "non_deferred_blocked_rate": 0.02702702702702703
+          }
+        }
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E3",
+        "type": "plan_intro",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "This plan captures our work in **September 2025**. This is a 4-week iteration. We will ship in **early October**. It is a continuation of the August plan without any additions. Although a 4-week iteration, we'll have only 1 dev week. The second week is reserved for planning and engineering conversations.",
+          "part": 1,
+          "start_line": 1,
+          "end_line": 1
+        },
+        "heading_path": [],
+        "parent_line_number": null,
+        "linked_targets": []
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E14",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > Code Editor\n[unchecked, in_progress] Allow using LSP in the Monaco Editor [vscode#262872](https://github.com/microsoft/vscode/issues/262872) @hediet",
+          "part": 1,
+          "start_line": 30,
+          "end_line": 30
+        },
+        "heading_path": [
+          "Plan Items",
+          "Code Editor"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode",
+            "number": 262872
+          }
+        ]
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E15",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > Code Editor\n[unchecked, in_progress] Allow configuring font family, font size and line height via syntactic tokens [vscode#263545](https://github.com/microsoft/vscode/issues/263545) @aiday-mar",
+          "part": 1,
+          "start_line": 31,
+          "end_line": 31
+        },
+        "heading_path": [
+          "Plan Items",
+          "Code Editor"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode",
+            "number": 263545
+          }
+        ]
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E16",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > Settings\n[unchecked, in_progress] Re-evaluate settings and defaults throughout VS Code [vscode#260404](https://github.com/microsoft/vscode/issues/260404) @cwebster-99",
+          "part": 1,
+          "start_line": 37,
+          "end_line": 37
+        },
+        "heading_path": [
+          "Plan Items",
+          "Settings"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode",
+            "number": 260404
+          }
+        ]
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E17",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > Languages > Python\n[unchecked, in_progress] Roll out Python Environments Extension as bundled by default with the Python Extension [vscode-python-environments#190](https://github.com/microsoft/vscode-python-environments/issues/190) @eleanorjboyd",
+          "part": 1,
+          "start_line": 41,
+          "end_line": 41
+        },
+        "heading_path": [
+          "Plan Items",
+          "Languages",
+          "Python"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode-python-environments",
+            "number": 190
+          }
+        ]
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E18",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > Languages > Python\n[unchecked, in_progress] Build \"Diagnose with AI\" flow for Python Environment Extension [vscode-python-environments#592](https://github.com/microsoft/vscode-python-environments/issues/592) @eleanorjboyd",
+          "part": 1,
+          "start_line": 42,
+          "end_line": 42
+        },
+        "heading_path": [
+          "Plan Items",
+          "Languages",
+          "Python"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode-python-environments",
+            "number": 592
+          }
+        ]
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E19",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > Terminal\n[unchecked, multi_iteration, in_progress] Ship shell-agnostic terminal intellisense by default in stable [vscode#226562](https://github.com/microsoft/vscode/issues/226562) @meganrogge @Tyriar",
+          "part": 1,
+          "start_line": 45,
+          "end_line": 45
+        },
+        "heading_path": [
+          "Plan Items",
+          "Terminal"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode",
+            "number": 226562
+          }
+        ]
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E20",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > Terminal\n[unchecked, in_progress] Take ownership of terminal-links, terminal-find, terminal-layout, terminal-sticky-scroll, terminal-local-echo, terminal-external [vscode#261683](https://github.com/microsoft/vscode/issues/261683) @anthonykim1",
+          "part": 1,
+          "start_line": 46,
+          "end_line": 46
+        },
+        "heading_path": [
+          "Plan Items",
+          "Terminal"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode",
+            "number": 261683
+          }
+        ]
+      },
+      {
+        "alias": "E2",
+        "type": "target_recurrence",
+        "values": {
+          "current_month": "2025-09-01",
+          "previous_month": "2025-08-01",
+          "current_status": "available",
+          "previous_status": "available",
+          "current_sources": [
+            {
+              "source_url": "https://github.com/microsoft/vscode/issues/266653",
+              "snapshot_id": 9,
+              "observed_at": "2026-12-21T00:59:48.726115Z",
+              "retrospective": true
+            }
+          ],
+          "previous_sources": [
+            {
+              "source_url": "https://github.com/microsoft/vscode/issues/260895",
+              "snapshot_id": 8,
+              "observed_at": "2026-12-21T00:59:48.728307Z",
+              "retrospective": true
+            }
+          ],
+          "current_target_count": 51,
+          "previous_target_count": 96,
+          "recurring_target_count": 46,
+          "newly_referenced_target_count": 5,
+          "recurrence_rate": 0.9019607843137255
+        }
+      },
+      {
+        "source_url": "https://github.com/microsoft/vscode/issues/266653",
+        "snapshot_id": 9,
+        "observed_at": "2026-12-21T00:59:48.726115Z",
+        "retrospective": true,
+        "alias": "E23",
+        "type": "checklist_item",
+        "month": "2025-09-01",
+        "excerpt": {
+          "text": "Plan Items > AI > Chat\n[unchecked, blocked] Support to approve agent mode confirmations from desktop notifications [vscode#251621](https://github.com/microsoft/vscode/issues/251621) @bpasero",
+          "part": 1,
+          "start_line": 66,
+          "end_line": 66
+        },
+        "heading_path": [
+          "Plan Items",
+          "AI",
+          "Chat"
+        ],
+        "parent_line_number": null,
+        "linked_targets": [
+          {
+            "owner": "microsoft",
+            "repository": "vscode",
+            "number": 251621
+          }
+        ]
+      }
+    ],
+    "metadata": {
+      "requested_model": "gpt-5.4",
+      "reported_model": "gpt-5.4-2026-03-05",
+      "tool_calls": 4,
+      "model_decisions": 5,
+      "latency_ms": 26718.660762999207
+    }
+  }
+}

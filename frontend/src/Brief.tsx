@@ -1,4 +1,4 @@
-import {ArrowRight, CalendarDays, ChevronRight, Files, Lightbulb, Sparkles} from 'lucide-react'
+import {ArrowRight, CalendarDays, History, ChevronRight, Files, Lightbulb, Sparkles} from 'lucide-react'
 import {nameOf, nextStep, summary, type Claim, type Metrics, type Result} from './model.ts'
 import {Source, EvidenceList} from './Details'
 import {period, type Answer} from './Ask'
@@ -26,11 +26,14 @@ const traces = <svg className="traces" aria-hidden="true" viewBox="0 0 620 240" 
   </g>)}
 </svg>
 
-export function Hero({data, result, showEvidence, hosted, ask}: {
-  data: Metrics; result?: Result; showEvidence: () => void; hosted: boolean; ask: () => void
+export function Hero({data, result, showEvidence, hosted, ask, example}: {
+  data: Metrics; result?: Result; showEvidence: () => void; hosted: boolean; ask: () => void; example?: () => void
 }) {
   const [headline, description] = summary(data)
   const brief = result?.brief
+  const replay = !brief && example && <button className={hosted ? undefined : 'recorded'} onClick={example}>
+    <History size={16}/>View recorded AI brief
+  </button>
   return <section className="hero">
     {traces}
     <div className="hero-body">
@@ -42,8 +45,10 @@ export function Hero({data, result, showEvidence, hosted, ask}: {
           <p>As of {displayDay(resultDay(result!.scope.cutoff))}</p>
           <p>{brief.summary?.text ?? brief.limitations.join(' ')}</p></>}
       <div className="hero-links">
+        {!hosted && replay}
         <button onClick={showEvidence}><Files size={16}/>{brief ? 'Read full brief' : 'View evidence'}<ChevronRight size={15}/></button>
         {brief?.summary && <button onClick={showEvidence}>{brief.summary.confidence.label} support · {brief.summary.confidence.score}/5</button>}
+        {hosted && replay}
         {!brief && hosted && <button onClick={ask}>Prepare monthly brief <ArrowRight size={16}/></button>}
       </div>
     </div>
@@ -81,7 +86,7 @@ export function FullBrief({answer, cite, another}: {answer: Answer; cite: Cite; 
   const visibleLimits = b.limitations.slice(0,2)
   const otherLimits = b.limitations.slice(2)
   return <div className="brief">
-    <div className="scope">Live AI result
+    <div className="scope">{answer.recorded ? <><History size={16}/>Recorded investigation</> : 'Live AI result'}
       <span className="resolution">{resolution[b.resolution]}</span></div>
     <small>{period(scope.month,scope.compare_to)} · As of {day}</small>
     <h3>{answer.question}</h3>

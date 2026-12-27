@@ -9,7 +9,7 @@ import {months, nameOf} from './model.ts'
 import {cards, Composition, MetricCards, MetricDetail, type Metric} from './Metrics'
 import {Drawer, EvidenceList, Guide, MonthlyTable, Targets} from './Details'
 import {FullBrief, Hero, Recommendation} from './Brief'
-import {Ask, revisit, type Answer, type Draft} from './Ask'
+import {Ask, recorded, revisit, type Answer, type Draft} from './Ask'
 import {cutoffFor, investigationDay, resultDay, displayDay} from './dates.ts'
 import mark from './mark.svg'
 import './style.css'
@@ -124,7 +124,7 @@ function Review({month, compare, hosted, changeMonth, changeCompare}: {
       <div className="brand"><img width="33" height="33" src={mark} alt=""/>PlanTrace</div>
       <span className="repo"><Github size={18}/>microsoft/vscode</span>
       <div className="tools">
-        <button className="status" onClick={() => setPanel('guide')}><i className={hosted ? 'online' : ''}/>{hosted ? 'Live AI' : 'Metrics only'}</button>
+        <button className="status" onClick={() => setPanel('guide')}><i className={hosted ? 'online' : ''}/>{hosted ? 'Live AI' : 'Demo mode'}</button>
         <button className="icon-btn" aria-label="How it works" title="How it works" onClick={() => setPanel('guide')}><CircleHelp/></button>
         <button className="primary" onClick={showAsk}>
           {pending ? <LoaderCircle className="spin"/> : <MessageSquareText/>}
@@ -143,7 +143,8 @@ function Review({month, compare, hosted, changeMonth, changeCompare}: {
       {error ? <div className="panel notice" role="alert">{error}<button className="subtle" onClick={reload}><RotateCcw size={16}/> Try again</button></div>
       : !data ? <div className="notice" role="status"><LoaderCircle className="spin"/> Loading plan metrics…</div>
       : <>
-        <Hero data={data.current} result={monthly} showEvidence={openBrief} hosted={hosted} ask={() => prepare({...initial,question:monthlyQuestion})}/>
+        <Hero data={data.current} result={monthly} showEvidence={openBrief} hosted={hosted} ask={() => prepare({...initial,question:monthlyQuestion})}
+          example={month === '2025-09' && compare === '2025-08' ? () => read(recorded) : undefined}/>
         {followUp && <button className="panel answer-link" onClick={() => read(followUp)}><Sparkles size={18}/>View answer · {nameOf(followUp.result.scope.month)} · As of {displayDay(resultDay(followUp.result.scope.cutoff))} · {followUp.question}<ChevronRight/></button>}
         {failure && !panel && <div role="alert" className="notice">{failure}<button className="subtle" onClick={showAsk}>Review request</button></div>}
         <MetricCards data={data} open={setPanel}/>
@@ -168,7 +169,7 @@ function Review({month, compare, hosted, changeMonth, changeCompare}: {
       {data && panel in cards && <MetricDetail data={data} metric={panel as Metric}/>}
       {panel === 'ask' && <Ask draft={draft} month={month} compare={compare} hosted={hosted}
         update={next => {setDraft(next); setFailure('')}} submit={submit} cancel={cancel}
-        pending={pending} failure={failure} guide={() => setPanel('guide')}/>}
+        pending={pending} failure={failure} example={() => read(recorded)} guide={() => setPanel('guide')}/>}
       {panel === 'brief' && answer && <FullBrief answer={answer} another={() => prepare(revisit(answer))}
         cite={ids => {setAliases(ids); setPanel('citations')}}/>}
       {panel === 'citations' && answer && <>
