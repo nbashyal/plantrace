@@ -357,4 +357,4 @@ def test_path_depth_and_deadline(data):
 
 def test_domain_is_available_in_container():
     guidance = files("app.agent").joinpath("domain.md").read_text()
-    assert "Recurrence" in guidance and "cutoff" in guidance
+    assert "untrusted" in guidance and "cutoff" in guidance

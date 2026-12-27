@@ -63,6 +63,12 @@ def _context(state: InvestigationState) -> dict:
         "tool_calls": [call.model_dump(mode="json") for call in calls],
         "evidence": state.registry.compact(),
     }
+    if targets:
+        context["target_semantics"] = (
+            "Zero remaining_expansion_hops still permits authorized direct history, "
+            "but no neighbor expansion. history_queried means attempted. "
+            "See tool_calls for outcomes and coverage."
+        )
     return context
 
 

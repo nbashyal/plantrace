@@ -97,12 +97,75 @@ def assert_no_ref_siblings(node):
             assert_no_ref_siblings(item)
 
 
+def test_serialized_target_state_separates_history_from_expansion():
+    target = {"owner": "example", "repository": "project", "number": 7}
+    _, _, requests = execute(response(message(ABSTAIN)), target=target)
+    payload = json.loads(requests[0][1]["input"])
+    assert payload["targets"] == [{
+        "target": target, "history_authorized": True, "history_queried": False,
+        "remaining_expansion_hops": 2,
+    }]
+    assert "Zero remaining_expansion_hops still permits authorized direct history" in payload["target_semantics"]
+    assert "history_queried means attempted" in payload["target_semantics"]
+
+
 def test_serialized_strict_schemas_have_no_ref_siblings():
     _, _, requests = execute(response(message(ABSTAIN)))
     body = requests[0][1]
     for tool in body["tools"]:
         assert_no_ref_siblings(tool["parameters"])
     assert_no_ref_siblings(body["text"]["format"]["schema"])
+
+
+def test_tool_documentation_reaches_responses_request():
+    _, _, requests = execute(response(message(ABSTAIN)))
+    tools = {tool["name"]: tool for tool in requests[0][1]["tools"]}
+    expected = {
+        "get_metrics": ("recurrence", "prior calendar month", "delivery"),
+        "get_plan_context": ("introduction", "empty sections", "Excludes checklist"),
+        "get_checklist_items": ("source order", "AND", "authorize"),
+        "get_target_history": ("authorized identity from targets", "before cutoff", "neighbors", "partial"),
+        "search_evidence": ("BM25", "explicit links", "before cutoff"),
+    }
+    assert tools.keys() == expected.keys()
+    for name, terms in expected.items():
+        assert all(term in tools[name]["description"] for term in terms)
+        schema = tools[name]["parameters"]
+        assert_strict(schema)
+        for obj in (schema, *schema.get("$defs", {}).values()):
+            for field in obj["properties"].values():
+                assert set(field) == {"$ref"} or field.get("description", "").strip()
+
+    fields = {name: tool["parameters"]["properties"] for name, tool in tools.items()}
+    checklist = fields["get_checklist_items"]
+    for name in ("checked", "deferred", "blocked"):
+        assert {s["type"] for s in checklist[name]["anyOf"]} == {"boolean", "null"}
+        assert "false" in checklist[name]["description"] and "null" in checklist[name]["description"]
+    assert "Exact case-insensitive" in checklist["heading"]["description"]
+    assert fields["get_target_history"]["target"] == {"$ref": "#/$defs/Target"}
+    for params in (checklist, fields["search_evidence"]):
+        assert "authorized" in params["target"]["description"].lower()
+    search = fields["search_evidence"]
+    assert "lexical" in search["query"]["description"]
+    assert "reporting month" in search["month"]["description"]
+    sources = search["source_types"]["description"]
+    assert "work_item" in sources and "comment" in sources and "entire request" in sources
+
+
+def test_strict_pagination_preserves_descriptions_and_defaults():
+    for tool in tool_definitions():
+        fields = tool["parameters"]["properties"]
+        if "limit" not in fields:
+            continue
+        search = tool["name"] == "search_evidence"
+        default, maximum = (5, 20) if search else (10, 25)
+        limit = fields["limit"]
+        assert (limit["minimum"], limit["maximum"]) == (1, maximum)
+        assert "Maximum" in limit["description"] and f"Default value is {default}." in limit["description"]
+        if not search:
+            offset = fields["offset"]
+            assert offset["minimum"] == 0
+            assert "skip" in offset["description"] and "Default value is 0." in offset["description"]
 
 
 def test_native_call_then_structured_finish():

@@ -15,6 +15,7 @@ from app.services.evidence import EvidenceService
 from app.services.search import SearchService
 
 Month = Annotated[str, Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
+PlanMonth = Annotated[Month, Field(description="Reporting or comparison month (YYYY-MM).")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 _PLAN = {"plan_intro", "plan_section", "checklist_item"}
 _EXECUTION = {"work_item", "comment"}
@@ -25,58 +26,76 @@ class Arguments(BaseModel):
 
 
 class Target(Arguments):
-    owner: str = Field(pattern=r"^[a-zA-Z0-9-]+$")
-    repository: str = Field(pattern=r"^[a-zA-Z0-9_.-]+$")
-    number: int = Field(gt=0)
+    owner: str = Field(pattern=r"^[a-zA-Z0-9-]+$", description="Exact owner.")
+    repository: str = Field(pattern=r"^[a-zA-Z0-9_.-]+$", description="Exact repository name.")
+    number: int = Field(gt=0, description="Issue or PR number.")
 
 
 class Metrics(Arguments):
-    """Read checklist counts, rates and recurrence. Compare to an earlier scoped month if needed.
-    Check marks do not establish delivery."""
+    """Summarize retrospective checklist counts, rates and target recurrence from the prior calendar month.
+    No target identities. Check marks do not establish delivery."""
 
-    month: Month
-    compare_to: Month | None = None
+    month: PlanMonth
+    compare_to: Month | None = Field(
+        default=None, description="Earlier scope.compare_to for signed changes, or null to omit comparison."
+    )
 
 
 class PlanContext(Arguments):
-    """Read a scoped plan's retrospective introduction and sections. Use checklist filters for rows."""
+    """Read the retrospective plan introduction and sections in source order, including empty sections.
+    Excludes checklist rows and grants no target access."""
 
-    month: Month
+    month: PlanMonth
 
 
 class Page(Arguments):
-    limit: int = Field(default=10, ge=1, le=25)
-    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=10, ge=1, le=25, description="Maximum items per page.")
+    offset: int = Field(default=0, ge=0, description="Number of matches to skip.")
 
 
 class Checklist(Page):
-    """Match all supplied filters, including exact heading components.
-    Explicit checklist links authorize history lookups."""
+    """Find retrospective checklist rows in source order. All filters combine with AND.
+    Returned rows authorize their explicit target links, excluding parent text."""
 
-    month: Month
-    checked: bool | None = None
-    deferred: bool | None = None
-    blocked: bool | None = None
-    heading: Text | None = None
-    target: Target | None = None
+    month: PlanMonth
+    checked: bool | None = Field(default=None, description="True checked, false unchecked, null either.")
+    deferred: bool | None = Field(default=None, description="True deferred, false non-deferred, null either.")
+    blocked: bool | None = Field(default=None, description="True marked blocked, false unmarked, null either.")
+    heading: Text | None = Field(
+        default=None, description="Exact case-insensitive match to any heading component, or null for all."
+    )
+    target: Target | None = Field(
+        default=None, description="Authorized identity from targets, or null for linked and unlinked rows."
+    )
 
 
 class History(Page):
-    """Read an authorized target's events and immediate connections before the fixed cutoff.
-    Both pages use the same limit and offset. Coverage may be partial."""
+    """Read events and comments for an authorized identity from targets, newest first, strictly
+    before cutoff. With graph hops left, discover and authorize immediate neighbors.
+    Both pages share limit and offset. Coverage may be partial."""
 
     target: Target
 
 
 class Search(Arguments):
-    """Rank passages in the scoped plan. An authorized target also enables execution evidence
-    before the cutoff. Ranked results are not exhaustive."""
+    """Rank passages by BM25. Results are not exhaustive. Checklist hits authorize explicit links.
+    Execution text requires a revision strictly before cutoff."""
 
-    query: Text
-    month: Month | None = None
-    target: Target | None = None
-    source_types: list[SourceType] | None = Field(default=None, min_length=1)
-    limit: int = Field(default=5, ge=1, le=20)
+    query: Text = Field(description="Case-insensitive lexical match on any query term.")
+    month: Month | None = Field(
+        default=None, description="Scoped YYYY-MM for retrospective plans only. Null uses reporting month."
+    )
+    target: Target | None = Field(
+        default=None,
+        description="Null for plans only. An authorized identity from targets restricts hits "
+        "to its linked checklist rows and execution text.",
+    )
+    source_types: list[SourceType] | None = Field(
+        default=None, min_length=1,
+        description="Null selects all eligible types. Including work_item or comment without "
+        "an authorized target rejects the entire request, even for mixed types.",
+    )
+    limit: int = Field(default=5, ge=1, le=20, description="Maximum ranked passages. No pagination.")
 
 
 _CONTRACTS = {
