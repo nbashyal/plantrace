@@ -10,7 +10,7 @@ from app.agent.context import BudgetExceeded, InvestigationState
 from app.config import Settings
 from app.db import create_pool
 from app.models.evidence import WorkItemIdentity
-from app.models.investigation import InvestigationBudget, InvestigationScope, OwnedEvent
+from app.models.investigation import ExecutionBudget, InvestigationScope, OwnedEvent
 from app.retrieval.corpus import load_corpus
 from app.retrieval.segmentation import segment_comment
 from app.services.analytics import compare_periods, get_recurring_targets
@@ -26,7 +26,7 @@ NEXT = WorkItemIdentity(owner="microsoft", repository="vscode", number=270210)
 
 def state(**limits):
     scope = InvestigationScope(month=MONTH, cutoff=CUTOFF, target=UI)
-    return InvestigationState("What was recorded?", scope, budget=InvestigationBudget(**limits))
+    return InvestigationState("What was recorded?", scope, budget=ExecutionBudget(**limits))
 
 
 @pytest.fixture(scope="module")
@@ -279,7 +279,7 @@ def test_custom_limits_and_termination(data):
         investigation.registry.register(data["metric"])
     assert not investigation.registry.compact()
     with pytest.raises(ValidationError):
-        InvestigationBudget(deadline_seconds=-1)
+        ExecutionBudget(deadline_seconds=-1)
 
 
 def test_graph_requires_parent_and_only_shorter_paths_restore_hops():

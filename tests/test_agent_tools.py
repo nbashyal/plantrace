@@ -6,12 +6,13 @@ from unittest.mock import Mock
 import pytest
 
 from app.agent.context import InvestigationState
+from app.agent.orchestrator import _context
 from app.agent.tools import ToolDispatcher, tool_definitions
 from app.config import Settings
 from app.db import create_pool
 from app.models.evidence import WorkItemIdentity
 from app.models.execution import RelationshipEvent
-from app.models.investigation import InvestigationBudget, InvestigationScope, OwnedEvent
+from app.models.investigation import ExecutionBudget, InvestigationScope, OwnedEvent
 from app.retrieval.corpus import load_corpus
 from app.services.evidence import EvidenceService
 from app.services.search import SearchService
@@ -48,7 +49,7 @@ def investigation(month=10, compare=None, day=26, root=None, **limits):
         month=date(2025, month, 1), compare_to=date(2025, compare, 1) if compare else None,
         cutoff=datetime(2025, 11, day, tzinfo=UTC), target=root,
     )
-    return InvestigationState("Trace the evidence", scope, budget=InvestigationBudget(**limits))
+    return InvestigationState("Trace the evidence", scope, budget=ExecutionBudget(**limits))
 
 
 def run(services, state, *calls):
@@ -146,6 +147,40 @@ def test_two_hops_in_four_calls(services, day, total):
             event = record.event if isinstance(record, OwnedEvent) else record
             assert event.occurred_at < state.scope.cutoff
             assert event.updated_at is None or event.updated_at < state.scope.cutoff
+
+
+def test_history_state_follows_authorization_and_direct_queries(services):
+    state = investigation(max_tool_calls=5)
+
+    def check(target, queried, hops):
+        assert {
+            "target": target, "history_authorized": True, "history_queried": queried,
+            "remaining_expansion_hops": hops,
+        } in _context(state)["targets"]
+
+    denied, _ = run(services, state, history(ENV), PYTHON)
+    assert denied["outcome"] == "unauthorized"
+    check(ENV, False, 2)
+    run(services, state, history(ENV))
+    check(ENV, True, 2)
+    check(PET261, False, 1)
+    run(services, state, history(PET261))
+    check(PET261, True, 1)
+    check(PET263, False, 0)
+    final, = run(services, state, history(PET263))
+    assert final["outcome"] == "success" and final["coverage"]["graph_depth_limit"]
+    check(PET263, True, 0)
+    assert all(row["target"] != ENV667 for row in _context(state)["targets"])
+
+
+def test_empty_history_is_queried_without_implying_complete_coverage(services):
+    state = investigation(root=PET263, max_graph_depth=0)
+    empty, = run(services, state, history(PET263, offset=100))
+    assert empty["outcome"] == "empty"
+    view = _context(state)
+    assert view["targets"][0]["history_queried"] is True
+    assert view["tool_calls"][0]["outcome"] == "empty"
+    assert view["tool_calls"][0]["details"]["coverage"]["timeline"] == "partial"
 
 
 def test_depth_limited_timeline_reference_does_not_authorize_lookup(services):
@@ -295,6 +330,10 @@ def test_sanitized_failures_and_repeated_invalid_attempts():
         assert result["outcome"] == expected
         assert "secret" not in json.dumps(result)
     assert len(state.tool_calls) == 4
+    view = _context(state)
+    assert view["targets"][0]["history_queried"] is True
+    assert view["tool_calls"][0]["outcome"] == "error"
+    assert "coverage" not in view["tool_calls"][0]["details"]
     pool.connection.assert_called_once()
 
 
@@ -312,12 +351,14 @@ def test_no_connection_for_memory_tools_and_no_partial_discovery(services):
 
 
 def test_missing_coverage_and_deadline(services):
+    state = investigation(12, root=target("vscode", 999999999))
     missing = run(
-        services, investigation(12, root=target("vscode", 999999999)),
+        services, state,
         ("get_metrics", {"month": "2025-12"}), ("get_plan_context", {"month": "2025-12"}),
         history(target("vscode", 999999999)),
     )
     assert all(r["outcome"] == "unavailable" for r in missing)
+    assert _context(state)["targets"][0]["history_queried"] is True
     tools = ToolDispatcher(investigation(deadline_seconds=0), *services, Mock())
     assert asyncio.run(tools.dispatch(*PYTHON))["reason"] == "deadline"
 

@@ -156,7 +156,7 @@ class ToolDispatcher:
 
     def _failure(self, name: str, args: dict, outcome: Outcome, **details) -> dict:
         # A rejected or failed attempt still spends one autonomous call.
-        self.state.record_tool(name, args, outcome)
+        self.state.record_tool(name, args, outcome, details=details)
         return self._response(outcome, **details)
 
     async def dispatch(self, name: str, arguments: dict) -> dict:
@@ -200,7 +200,7 @@ class ToolDispatcher:
 
         outcome = "success" if records else details.pop("absent", "empty")
         try:
-            call = self.state.record_tool(name, args, outcome, records)
+            call = self.state.record_tool(name, args, outcome, records, details=details)
         except BudgetExceeded as exc:
             if exc.args[0] != "evidence_bytes":
                 raise

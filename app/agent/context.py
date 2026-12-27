@@ -13,12 +13,13 @@ from app.models.evidence import CommentRevision, Evidence, PlanSnapshot, WorkIte
 from app.models.execution import RelationshipEvent
 from app.models.investigation import (
     EvidenceRecord,
-    InvestigationBudget,
+    ExecutionBudget,
     InvestigationScope,
     Outcome,
     OwnedEvent,
     Rejection,
-    ToolCall,
+    TerminationReason,
+    ToolCallRecord,
 )
 from app.models.metrics import MonthlyMetrics, PeriodComparison, PlanSource, RecurrenceSummary
 from app.retrieval.segmentation import execution_eligible
@@ -120,7 +121,7 @@ class EvidenceRegistry:
     """Keep one alias per revision, upgrading comment passages to full events."""
 
     def __init__(
-        self, budget: InvestigationBudget, cutoff: datetime,
+        self, budget: ExecutionBudget, cutoff: datetime,
         *, check_active: Callable[[], None] | None = None,
     ):
         if cutoff.utcoffset() is None:
@@ -229,25 +230,34 @@ def _normalize(value, key=""):
 class InvestigationState:
     def __init__(
         self, question: str, scope: InvestigationScope, *,
-        budget: InvestigationBudget | None = None, clock: Callable[[], float] = monotonic,
+        budget: ExecutionBudget | None = None, clock: Callable[[], float] = monotonic,
     ):
         self.question = question
         self._scope = scope
-        self.budget = budget or InvestigationBudget()
+        self.budget = budget or ExecutionBudget()
         self.registry = EvidenceRegistry(self.budget, scope.cutoff, check_active=self._check)
         self._clock = clock
         self._started = clock()
         self._decisions = 0
-        self._calls: list[ToolCall] = []
+        self._calls: list[ToolCallRecord] = []
         self._depths = {scope.target: 0} if scope.target else {}
-        self.termination_reason: str | None = None
+        self._loop_started = False
+        self.termination_reason: TerminationReason | None = None
+        self.answer: str | None = None
+        self.citations: tuple[str, ...] = ()
+
+    def begin(self) -> None:
+        """A request may have only one decision loop."""
+        if self._loop_started or self.termination_reason is not None:
+            raise RuntimeError("Investigation already started")
+        self._loop_started = True
 
     @property
     def scope(self) -> InvestigationScope:
         return self._scope
 
     @property
-    def tool_calls(self) -> tuple[ToolCall, ...]:
+    def tool_calls(self) -> tuple[ToolCallRecord, ...]:
         return tuple(deepcopy(self._calls))
 
     @property
@@ -307,12 +317,14 @@ class InvestigationState:
 
     def record_tool(
         self, name: str, arguments: dict, outcome: Outcome,
-        records: Iterable[EvidenceRecord] = (),
-    ) -> ToolCall:
+        records: Iterable[EvidenceRecord] = (), *, details: dict | None = None,
+    ) -> ToolCallRecord:
         self._check("tool_calls")
         if outcome not in get_args(Rejection) and self.has_called(name, arguments):
             raise ValueError("Duplicate tool request")
-        call = ToolCall(name=name.strip(), arguments=_normalize(arguments), outcome=outcome)
+        call = ToolCallRecord(
+            name=name.strip(), arguments=_normalize(arguments), outcome=outcome, details=details or {},
+        )
         aliases = self.registry.register_many(records)
         call = call.model_copy(update={"evidence_aliases": tuple(dict.fromkeys(aliases))})
         self._calls.append(call)

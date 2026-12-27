@@ -41,7 +41,7 @@ class InvestigationScope(BaseModel, frozen=True):
         )
 
 
-class InvestigationBudget(BaseModel, frozen=True):
+class ExecutionBudget(BaseModel, frozen=True):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     max_tool_calls: int = Field(default=4, ge=0)
@@ -63,10 +63,16 @@ EvidenceRecord = (
 )
 Rejection = Literal["invalid_arguments", "unauthorized", "duplicate", "budget_exhausted"]
 Outcome = Literal["success", "empty", "unavailable", "error"] | Rejection
+FinishReason = Literal["complete", "insufficient_evidence"]
+TerminationReason = FinishReason | Literal[
+    "tool_calls", "model_decisions", "evidence_bytes", "deadline",
+    "invalid_decision", "model_error", "tool_error", "cancelled",
+]
 
 
-class ToolCall(BaseModel, frozen=True):
+class ToolCallRecord(BaseModel, frozen=True):
     name: str = Field(min_length=1)
     arguments: dict[str, JsonValue]
     outcome: Outcome
     evidence_aliases: tuple[str, ...] = ()
+    details: dict[str, JsonValue] = Field(default_factory=dict)
