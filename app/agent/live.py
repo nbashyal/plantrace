@@ -18,6 +18,7 @@ from app.config import Settings
 from app.db import create_pool
 from app.models.investigation import InvestigationScope
 from app.retrieval.corpus import load_corpus
+from app.services.citations import resolve_evidence
 from app.services.evidence import EvidenceService
 from app.services.search import SearchService
 
@@ -61,12 +62,18 @@ async def main() -> int:
             client, settings.openai_model, reasoning_effort=settings.openai_reasoning_effort
         )
         await run_investigation(dispatcher, adapter)
+        evidence = resolve_evidence(state.brief, state.registry) if state.brief else []
+        citations = state.citations
         print(json.dumps({
             "termination_reason": state.termination_reason,
             "brief": state.brief.model_dump(mode="json") if state.brief else None,
-            "citations": state.citations,
+            "citations": citations,
+            "evidence": [record.model_dump(mode="json") for record in evidence],
             "tool_calls": [
-                {"name": call.name, "outcome": call.outcome, "aliases": call.evidence_aliases}
+                {
+                    "name": call.name, "outcome": call.outcome,
+                    "aliases": [alias for alias in call.evidence_aliases if alias in citations],
+                }
                 for call in state.tool_calls
             ],
             "evidence_bytes": state.registry.bytes_used,

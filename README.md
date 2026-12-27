@@ -43,8 +43,19 @@ four tool calls within 30 seconds. A successful run reports `termination_reason`
 as `finished`. The brief's `resolution` is `complete`, `partial` or
 `insufficient_evidence`. Partial results explain the gaps. Abstentions contain
 limitations without claims. Failures and exhausted budgets return a null brief.
-Each claim cites registered evidence aliases. The CLI derives overall citations
-in first-use order. Alias validation alone cannot verify a claim's meaning.
+Each claim cites registered evidence aliases. The CLI lists `citations` and their
+resolved `evidence` in first-use order. Only cited records are included. Numerical
+results retain the source snapshots for each period. Passage excerpts include
+retrieval context and one-based source lines where available. Separate matches
+within a comment retain separate coordinates. Full timeline comments longer
+than 2,000 characters are shown as excerpts ending in an ellipsis.
+Alias validation alone cannot verify a claim's meaning.
+
+Relationship evidence pairs `source` and `destination` with their respective
+`_url` and `_kind` fields. `timeline_owner` names the endpoint whose timeline
+recorded the event. `direction` describes the first lookup that registered it
+(`outgoing` from the source or `incoming` at the destination). Reverse lookups
+reuse the alias and preserve the directed endpoints.
 
 The JSON result also includes tool outcomes and per-decision model, latency,
 token counts and sanitized error information. For HTTP failures, diagnostics may include the
