@@ -24,9 +24,10 @@ from app.services.search import SearchService
 
 
 MODEL = "gpt-5.4-mini"
+SUPPORT = {"score": 5, "rationale": "The plan names maintenance.", "counterevidence": [], "evidence_needed": None}
 BRIEF = {
     "resolution": "complete",
-    "summary": {"text": "September includes maintenance.", "citations": ["E1"]},
+    "summary": {"confidence": SUPPORT, "text": "September includes maintenance.", "citations": ["E1"]},
     "observations": [{"text": "The plan lists maintenance.", "citations": ["E1"]}],
     "hypothesis": None, "recommended_actions": [], "limitations": [],
 }
@@ -140,7 +141,7 @@ def test_serialized_brief_schema_requires_claim_citations_and_nullable_fields():
     assert fields["resolution"]["enum"] == ["complete", "partial", "insufficient_evidence"]
     claim = {"$ref": "#/$defs/CitedClaim"}
     for name in ("summary", "hypothesis"):
-        assert fields[name]["anyOf"] == [claim, {"type": "null"}]
+        assert fields[name]["anyOf"] == [{"$ref": "#/$defs/AssessedClaim"}, {"type": "null"}]
     for name in ("observations", "recommended_actions"):
         assert fields[name]["items"] == claim
     claim_fields = schema["$defs"]["CitedClaim"]["properties"]
@@ -432,3 +433,41 @@ def test_live_command_validates_scope_and_fails_closed_without_secret(monkeypatc
     secret.assert_called_once_with("/run/secrets/openai_api_key")
     client.assert_not_called()
     assert "sensitive" not in capsys.readouterr().err
+
+
+def test_confidence_schema_and_distinct_assessments_through_sdk():
+    hypothesis = {
+        "text": "Maintenance may explain the schedule.", "citations": ["E1"],
+        "confidence": {"score": 2, "rationale": "No explicit reason was recorded.",
+                       "counterevidence": ["E1"], "evidence_needed": "Scheduling decision."},
+    }
+    brief = BRIEF | {"hypothesis": hypothesis}
+    state, _, requests = execute(response(function()), response(message(FINISH | {"brief": brief})))
+    assert state.brief.model_dump(mode="json") == brief
+    assert state.brief.hypothesis.confidence.label == "Weak"
+    schema = requests[0][1]["text"]["format"]["schema"]
+    definitions = schema["$defs"]
+    fields = definitions["ConfidenceAssessment"]["properties"]
+    assert fields["score"]["minimum"] == 1 and fields["score"]["maximum"] == 5
+    assert fields["evidence_needed"]["anyOf"][-1] == {"type": "null"}
+    assert definitions["AssessedClaim"]["properties"]["confidence"] == {"$ref": "#/$defs/ConfidenceAssessment"}
+
+    def check(node):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                assert node["$ref"] in {f"#/$defs/{name}" for name in definitions}
+            assert not {"allOf", "oneOf", "not", "if", "then", "else", "const", "default"} & node.keys()
+            for value in node.values():
+                check(value)
+        elif isinstance(node, list):
+            for value in node:
+                check(value)
+
+    check(schema)
+
+
+def test_provider_cannot_omit_nullable_assessment_field():
+    support = {k: v for k, v in SUPPORT.items() if k != "evidence_needed"}
+    brief = BRIEF | {"summary": BRIEF["summary"] | {"confidence": support}}
+    state, stats, _ = execute(response(message(FINISH | {"brief": brief})))
+    assert state.brief is None and stats[0].error == "invalid_response"

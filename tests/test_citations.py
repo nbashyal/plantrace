@@ -11,7 +11,7 @@ from app.agent.context import EvidenceRegistry
 from app.config import Settings
 from app.db import create_pool
 from app.models.evidence import CommentRevision, WorkItemIdentity
-from app.models.insights import CitedClaim, ManagerBrief
+from app.models.insights import AssessedClaim, CitedClaim, ConfidenceAssessment, ManagerBrief
 from app.models.execution import RelationshipEvent
 from app.models.investigation import ExecutionBudget, OwnedEvent
 from app.retrieval.corpus import load_corpus
@@ -45,7 +45,11 @@ def registry():
 def brief(*aliases):
     return ManagerBrief(
         resolution="complete",
-        summary=CitedClaim(text="Review these findings.", citations=aliases),
+        summary=AssessedClaim(
+            text="Review these findings.", citations=aliases,
+            confidence=ConfidenceAssessment(score=4, rationale="Recorded observations.",
+                                            counterevidence=[], evidence_needed=None),
+        ),
         observations=[CitedClaim(text="Recorded observation.", citations=[aliases[0]])],
         recommended_actions=[], limitations=[],
     )
@@ -90,7 +94,7 @@ def test_plan_passages_only_cited_and_in_reading_order(registry, corpus):
     website = next(d for d in docs if d.heading_path == ("Plan Items", "Website"))
     registry.register_many([intro, website, next(d for d in docs if d.checklist)])
     report = brief("E2", "E1")
-    claim = CitedClaim(text="Read https://example.org/plan", citations=report.citations)
+    claim = report.summary.model_copy(update={"text": "Read https://example.org/plan"})
     section, opening = resolve_evidence(report.model_copy(update={"summary": claim}), registry)
     assert section.source_url == website.source.source_url
     assert section.heading_path == website.heading_path and "- None" in section.excerpt.text

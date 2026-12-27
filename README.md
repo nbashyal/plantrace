@@ -65,6 +65,18 @@ count. Missing usage fields are null. Add input and
 output tokens for the total. Input already includes cached tokens and output
 already includes reasoning tokens. PlanTrace sets no separate output token cap.
 
+## Evidence support and evaluation
+
+A supported summary and each optional hypothesis carry separate confidence
+assessments. Each uses its claim's citations, a short rationale, counterevidence
+aliases and nullable `evidence_needed`. The scale is ordinal. **1 speculative**
+relies on large assumptions, **2 weak** has material gaps, **3 moderate** is
+plausible with limitations, **4 strong** has direct or converging support and
+**5 established** requires authoritative direct evidence or reproducible
+computation. Four out of five does not mean an 80% probability. Abstentions
+and operational failures have no score. PlanTrace checks structure, references
+and source eligibility. Semantic support still needs review.
+
 ## Health checks
 
 - [GET /health](http://localhost:8010/health) returns HTTP 200 while the API is running, including during database outages.

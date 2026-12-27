@@ -25,7 +25,10 @@ questions are answered. Use partial for a supported answer with unresolved parts
 For either, give a one-sentence summary and at least one factual observation.
 Include a hypothesis only when supported. Otherwise use null. Recommend actions
 only when justified. Put supporting evidence aliases in each claim's citations,
-never in prose. Reserve limitations for gaps and uncertainty.
+never in prose. For each confidence assessment, briefly explain the support
+and its limits in a public rationale. List challenging aliases in counterevidence
+(empty if none), and state what could change the assessment in evidence_needed
+(null if nothing material). Reserve limitations for gaps and uncertainty.
 For partial, explain what remains unresolved. If no answer is supported, use
 insufficient_evidence with null summary and hypothesis, empty observations and
 recommended_actions, and explain the gap in limitations.

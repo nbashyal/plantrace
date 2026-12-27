@@ -16,18 +16,34 @@ BriefText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_plain_text)
 ]
 Alias = Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
+Aliases = Annotated[tuple[Alias, ...], AfterValidator(lambda values: tuple(dict.fromkeys(values)))]
 
 
 class CitedClaim(BaseModel, frozen=True, extra="forbid"):
     text: BriefText
-    citations: tuple[Alias, ...] = Field(min_length=1)
+    citations: Aliases = Field(min_length=1)
+
+
+class ConfidenceAssessment(BaseModel, frozen=True, extra="forbid"):
+    score: int = Field(strict=True, ge=1, le=5)
+    rationale: BriefText
+    counterevidence: Aliases
+    evidence_needed: BriefText | None
+
+    @property
+    def label(self) -> str:
+        return ("Speculative", "Weak", "Moderate", "Strong", "Established")[self.score - 1]
+
+
+class AssessedClaim(CitedClaim):
+    confidence: ConfidenceAssessment
 
 
 class ManagerBrief(BaseModel, frozen=True, extra="forbid"):
     resolution: Literal["complete", "partial", "insufficient_evidence"]
-    summary: CitedClaim | None
+    summary: AssessedClaim | None
     observations: tuple[CitedClaim, ...]
-    hypothesis: CitedClaim | None = None
+    hypothesis: AssessedClaim | None = None
     recommended_actions: tuple[CitedClaim, ...]
     limitations: tuple[BriefText, ...]
 
@@ -45,5 +61,10 @@ class ManagerBrief(BaseModel, frozen=True, extra="forbid"):
     @property
     def citations(self) -> tuple[str, ...]:
         """Unique aliases in reading order, derived solely from the cited claims."""
-        claims = (self.summary, *self.observations, self.hypothesis, *self.recommended_actions)
-        return tuple(dict.fromkeys(alias for claim in claims if claim for alias in claim.citations))
+        aliases = []
+        for claim in (self.summary, *self.observations, self.hypothesis, *self.recommended_actions):
+            if claim:
+                aliases.extend(claim.citations)
+                if isinstance(claim, AssessedClaim):
+                    aliases.extend(claim.confidence.counterevidence)
+        return tuple(dict.fromkeys(aliases))

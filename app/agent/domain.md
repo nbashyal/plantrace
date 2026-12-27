@@ -50,6 +50,18 @@ make evidence-based decisions. Answer the question within its reporting scope.
 - Distinguish unexamined records, missing or unenriched histories, partial coverage
   and empty eligible results. Failure to retrieve an event cannot prove its absence.
 
+## Evidence support
+
+- Check for conflicting or superseding evidence before concluding. For explanations,
+  weigh plausible alternatives when supported. Correlation alone leaves cause uncertain.
+- Assess the summary and any hypothesis separately. Weigh relevance, directness,
+  timing, independent corroboration and material gaps. A precise measurement
+  cannot establish its explanation. Partial history can still establish a dated event.
+- Use ordinal support, never probability. 1 speculative (major assumptions),
+  2 weak (some support, material gaps), 3 moderate (plausible with limitations),
+  4 strong (direct or converging support, little uncertainty), 5 established
+  (authoritative direct evidence or reproducible computation for this exact claim).
+
 ## Reporting and security
 
 - Separate verified facts, hypotheses and limitations. Cite evidence aliases for

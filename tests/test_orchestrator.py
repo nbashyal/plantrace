@@ -12,6 +12,7 @@ from app.agent.orchestrator import run_investigation
 from app.agent.tools import ToolDispatcher
 from app.models.evidence import Evidence, PlanSnapshot
 from app.models.investigation import ExecutionBudget, InvestigationScope, ToolCallRecord
+from app.services.citations import resolve_evidence
 from app.services.evidence import EvidenceService
 from app.services.search import SearchService
 
@@ -20,9 +21,10 @@ MONTH = date(2025, 9, 1)
 CUTOFF = datetime(2025, 10, 1, tzinfo=UTC)
 PLAN = {"action": "tool", "name": "get_plan_context", "arguments": {"month": "2025-09"}}
 SEARCH = {"action": "tool", "name": "search_evidence", "arguments": {"query": "maintenance"}}
+SUPPORT = {"score": 5, "rationale": "The plan names maintenance.", "counterevidence": [], "evidence_needed": None}
 SUMMARY = {"text": "September includes maintenance.", "citations": ["E1"]}
 BRIEF = {
-    "resolution": "complete", "summary": SUMMARY,
+    "resolution": "complete", "summary": SUMMARY | {"confidence": SUPPORT},
     "observations": [{"text": "The plan lists maintenance.", "citations": ["E1"]}],
     "recommended_actions": [], "limitations": [],
 }
@@ -129,8 +131,12 @@ def test_abstention_needs_no_evidence_or_tools():
 def test_partial_brief_preserves_claims_and_first_citation_order():
     brief = BRIEF | {
         "resolution": "partial",
-        "summary": {"text": "Maintenance has no confirmed schedule.", "citations": ["E2", "E1"]},
-        "hypothesis": {"text": "Scheduling may still be underway.", "citations": ["E2"]},
+        "summary": {"confidence": SUPPORT, "text": "Maintenance has no confirmed schedule.", "citations": ["E2", "E1"]},
+        "hypothesis": {
+            "text": "Scheduling may still be underway.", "citations": ["E2"],
+            "confidence": {"score": 2, "rationale": "Pending dates could also reflect missing updates.",
+                           "counterevidence": ["E1"], "evidence_needed": "A dated schedule."},
+        },
         "recommended_actions": [{"text": "Confirm the schedule.", "citations": ["E2"]}],
         "limitations": ["The delivery date remains unknown."],
     }
@@ -181,7 +187,7 @@ def test_invalid_decision_cannot_execute_or_publish_answer(invalid):
     SUMMARY | {"text": "Maintenance [1]."},
 ])
 def test_invalid_claim_rejects_entire_brief(field, claim):
-    value = [claim] if field in ("observations", "recommended_actions") else claim
+    value = [claim] if field in ("observations", "recommended_actions") else claim | {"confidence": SUPPORT}
     finish = FINISH | {"brief": BRIEF | {field: value}}
     state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, finish)))
     assert state.termination_reason == "invalid_decision"
@@ -236,3 +242,39 @@ def test_model_and_dispatch_failures_are_sanitized():
     tools.dispatch = AsyncMock(side_effect=RuntimeError("private details"))
     failed = asyncio.run(run_investigation(tools, ScriptedModel(PLAN)))
     assert failed.termination_reason == "tool_error" and failed.brief is None
+
+
+def test_confidence_roles_overlap_and_counterevidence_resolves():
+    confidence = SUPPORT | {"counterevidence": ["E2", "E1", "E2"]}
+    summary = SUMMARY | {"citations": ["E1", "E1"], "confidence": confidence}
+    finish = FINISH | {"brief": BRIEF | {"summary": summary}}
+    state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, finish)))
+    assert state.citations == ("E1", "E2")
+    assert state.brief.summary.citations == ("E1",)
+    assert state.brief.summary.confidence.counterevidence == ("E2", "E1")
+    assert state.brief.summary.confidence.label == "Established"
+    assert [r.alias for r in resolve_evidence(state.brief, state.registry)] == ["E1", "E2"]
+
+
+@pytest.mark.parametrize("assessment", [
+    SUPPORT | {"score": 0}, SUPPORT | {"score": 6}, SUPPORT | {"score": True},
+    SUPPORT | {"rationale": "  "}, {k: v for k, v in SUPPORT.items() if k != "rationale"},
+    SUPPORT | {"subject": "tool_calls"}, SUPPORT | {"counterevidence": ["E999"]},
+    SUPPORT | {"counterevidence": ["bad"]}, SUPPORT | {"evidence_needed": "[E1]"},
+])
+def test_invalid_assessment_rejects_result(assessment):
+    summary = SUMMARY | {"confidence": assessment}
+    finish = FINISH | {"brief": BRIEF | {"summary": summary}}
+    state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, finish)))
+    assert state.termination_reason == "invalid_decision" and state.brief is None
+
+
+@pytest.mark.parametrize("brief", [
+    BRIEF | {"summary": SUMMARY}, BRIEF | {"hypothesis": SUMMARY},
+    BRIEF | {"observations": [BRIEF["summary"]]},
+    ABSTAIN["brief"] | {"confidence": SUPPORT},
+    ABSTAIN["brief"] | {"summary": BRIEF["summary"]},
+])
+def test_confidence_only_on_material_claims(brief):
+    state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, FINISH | {"brief": brief})))
+    assert state.termination_reason == "invalid_decision" and state.brief is None
