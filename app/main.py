@@ -1,10 +1,12 @@
 import logging
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import health, insights, metrics
 from app.config import Settings
@@ -35,6 +37,14 @@ app = FastAPI(title="PlanTrace", lifespan=lifespan)
 app.include_router(health.router)
 app.include_router(metrics.router)
 app.include_router(insights.router)
+
+dashboard = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+app.mount("/assets", StaticFiles(directory=dashboard / "assets", check_dir=False), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    return FileResponse(dashboard / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.exception_handler(RequestValidationError)

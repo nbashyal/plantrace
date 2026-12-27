@@ -1,0 +1,21 @@
+{
+  "name": "plantrace-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "lucide-react": "0.562.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

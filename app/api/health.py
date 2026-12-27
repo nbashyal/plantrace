@@ -3,8 +3,19 @@ import asyncio
 import psycopg
 from fastapi import APIRouter, HTTPException, Request
 from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel
 
 router = APIRouter()
+
+
+class Capabilities(BaseModel):
+    hosted_insights_available: bool
+
+
+@router.get("/capabilities")
+async def capabilities(request: Request) -> Capabilities:
+    """Report local initialization without contacting the hosted provider."""
+    return Capabilities(hosted_insights_available=request.app.state.insights is not None)
 
 
 @router.get("/health")

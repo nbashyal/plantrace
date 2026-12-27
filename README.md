@@ -1,6 +1,8 @@
 # PlanTrace
 
-Run `make start` from this directory with Make and Docker Compose v2 or later. Open [Swagger UI](http://localhost:8010/docs) or [the OpenAPI schema](http://localhost:8010/openapi.json). Docker builds the Python 3.12 API and runs PostgreSQL 16. The first build needs access to the base images and Python packages. No host Python installation or FlowLens resources are required.
+Run `make start` from this directory with Make and Docker Compose v2 or later. Open the [engineering review dashboard](http://localhost:8010/), [Swagger UI](http://localhost:8010/docs) or [the OpenAPI schema](http://localhost:8010/openapi.json). Docker builds the React and TypeScript dashboard with Node 24, serves it from the Python 3.12 API and runs PostgreSQL 16. The first build needs access to the base images, npm and Python packages. No host Node, Python or FlowLens installation is required.
+
+The dashboard opens on September versus August 2025. Select a metric to inspect its sources or search recurring work items.
 
 | Command | Effect |
 |---|---|

@@ -131,6 +131,8 @@ def test_invalid_inputs_are_private(patch):
 
 def test_month_and_target_authorization(monkeypatch):
     with hosted(monkeypatch, ABSTAIN, ABSTAIN) as (client, requests):
+        assert client.get("/capabilities").json() == {"hosted_insights_available": True}
+        assert not requests
         assert client.post("/insights", json=REQUEST | {"month": "2026-01"}).status_code == 404
         for target in (PET, ENV | {"owner": "someone"}, ENV | {"repository": "vscode"}):
             assert client.post("/insights", json=OCTOBER | {"target": target}).status_code == 422
@@ -217,6 +219,7 @@ def test_missing_secret_keeps_metrics_available(monkeypatch):
     path.return_value.read_text.side_effect = PermissionError("private")
     monkeypatch.setattr(insights, "Path", path)
     with TestClient(main.app) as client:
+        assert client.get("/capabilities").json() == {"hosted_insights_available": False}
         res = client.post("/insights", json=REQUEST)
         assert res.status_code == 503 and "private" not in res.text
         assert client.get("/metrics?month=2025-09").status_code == 200

@@ -8,3 +8,11 @@
 !tests/**/*.py
 !evals/
 !evals/*.py
+!frontend/
+!frontend/package*.json
+!frontend/tsconfig.json
+!frontend/index.html
+!frontend/src/
+!frontend/src/**
+!frontend/tests/
+!frontend/tests/*.ts
