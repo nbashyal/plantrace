@@ -9,7 +9,7 @@ from typing import get_args
 
 from pydantic import BaseModel
 
-from app.models.evidence import CommentRevision, Evidence, PlanSnapshot, WorkItemIdentity
+from app.models.evidence import CommentRevision, Evidence, PlanSnapshot, SearchHit, WorkItemIdentity
 from app.models.execution import RelationshipEvent
 from app.models.investigation import (
     EvidenceRecord,
@@ -117,6 +117,12 @@ def _compact(record: EvidenceRecord) -> dict:
     return view
 
 
+class CommentMatches(BaseModel, frozen=True):
+    """Matched excerpts of one revision, with each passage's original coordinates."""
+
+    passages: tuple[Evidence, ...]
+
+
 class EvidenceRegistry:
     """Keep one alias per revision, upgrading comment passages to full events."""
 
@@ -130,7 +136,7 @@ class EvidenceRegistry:
         self._cutoff = cutoff.astimezone(UTC)
         self._check_active = check_active
         self._aliases: dict[tuple, str] = {}
-        self._records: dict[str, EvidenceRecord] = {}
+        self._records: dict[str, EvidenceRecord | CommentMatches] = {}
         self._views: dict[str, dict] = {}
         self._bytes_used = 0
         self._pending: dict[str, dict] = {}
@@ -157,29 +163,44 @@ class EvidenceRegistry:
     def register(self, record: EvidenceRecord) -> str:
         return self.register_many([record])[0]
 
-    def register_many(self, records: Iterable[EvidenceRecord]) -> tuple[str, ...]:
+    def register_many(self, records: Iterable[EvidenceRecord | SearchHit]) -> tuple[str, ...]:
         """Preflight a whole result before publishing any aliases or context."""
         aliases = self._aliases.copy()
         changes = {}
         split_comments = set()
         views = self._views.copy()
         result = []
-        for record in records:
+        for item in records:
+            record = item.evidence if isinstance(item, SearchHit) else item
             self._check_time(record)
             key = _identity(record)
             alias = aliases.setdefault(key, f"E{len(aliases) + 1}")
+            result.append(alias)
             previous = changes.get(alias) or self._records.get(alias)
+            first = previous.passages[0] if isinstance(previous, CommentMatches) else previous
             if previous is None or (
-                isinstance(previous, Evidence) and isinstance(previous.source, CommentRevision)
+                isinstance(first, Evidence) and isinstance(first.source, CommentRevision)
                 and isinstance(record, OwnedEvent) and record.event.event_type == "commented"
             ):
                 changes[alias] = record.model_copy(deep=True)
                 views[alias] = _compact(record)
                 split_comments.discard(alias)
-            elif isinstance(previous, Evidence) and isinstance(record, Evidence):
-                if previous.evidence_id != record.evidence_id:
+            elif isinstance(first, Evidence) and isinstance(record, Evidence):
+                parts = previous.passages if isinstance(previous, CommentMatches) else (first,)
+                same_part = next((p for p in parts if p.part == record.part), None)
+                if same_part and same_part.evidence_id == record.evidence_id:
+                    continue
+                if not isinstance(item, SearchHit):
                     split_comments.add(alias)
-            result.append(alias)
+                    continue
+                if same_part:
+                    raise ValueError("Conflicting passages for one comment part")
+                ordered = tuple(sorted((*parts, record), key=lambda p: p.part))
+                changes[alias] = CommentMatches(passages=ordered).model_copy(deep=True)
+                # Nonadjacent matches must not read as a continuous quotation.
+                views[alias] = _compact(ordered[0]) | {
+                    "text": "\n[…]\n".join(p.retrieval_text for p in ordered)
+                }
         if split_comments:
             raise ValueError("Register the full history event for a split comment")
         size = len(_json(views).encode("utf-8")) if changes else self._bytes_used
@@ -194,7 +215,7 @@ class EvidenceRegistry:
         self._pending.update((alias, views[alias]) for alias in changes)
         return tuple(result)
 
-    def resolve(self, alias: str) -> EvidenceRecord:
+    def resolve(self, alias: str) -> EvidenceRecord | CommentMatches:
         return self._records[alias].model_copy(deep=True)
 
     def compact(self) -> dict[str, dict]:
@@ -317,7 +338,7 @@ class InvestigationState:
 
     def record_tool(
         self, name: str, arguments: dict, outcome: Outcome,
-        records: Iterable[EvidenceRecord] = (), *, details: dict | None = None,
+        records: Iterable[EvidenceRecord | SearchHit] = (), *, details: dict | None = None,
     ) -> ToolCallRecord:
         self._check("tool_calls")
         if outcome not in get_args(Rejection) and self.has_called(name, arguments):

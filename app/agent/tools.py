@@ -268,7 +268,7 @@ class ToolDispatcher:
             params = args.copy()
             params["top_k"] = params.pop("limit")
             hits = self.search.search(**params, cutoff=self.state.scope.cutoff)
-            return [hit.evidence for hit in hits], {"limit": args["limit"]}
+            return hits, {"limit": args["limit"]}
 
         async with self.pool.connection() as conn:
             if model is Metrics:

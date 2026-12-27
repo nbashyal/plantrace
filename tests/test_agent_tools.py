@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import UTC, date, datetime
+from hashlib import sha256
 from unittest.mock import Mock
 
 import pytest
@@ -10,10 +11,11 @@ from app.agent.orchestrator import _context
 from app.agent.tools import ToolDispatcher, tool_definitions
 from app.config import Settings
 from app.db import create_pool
-from app.models.evidence import WorkItemIdentity
-from app.models.execution import RelationshipEvent
+from app.models.evidence import CommentRevision, WorkItemIdentity
+from app.models.execution import ExecutionEvent, RelationshipEvent
 from app.models.investigation import ExecutionBudget, InvestigationScope, OwnedEvent
 from app.retrieval.corpus import load_corpus
+from app.retrieval.segmentation import segment_comment
 from app.services.evidence import EvidenceService
 from app.services.search import SearchService
 
@@ -257,6 +259,101 @@ def test_search_scope_normalization_and_upgrades(services):
     assert all(doc["month"] == "2025-09-01" for doc in plan["evidence"].values())
     earlier, = run(services, investigation(9, root=UI, day=8), ("search_evidence", query))
     assert earlier["outcome"] == "empty"
+
+
+@pytest.fixture
+def split_comment():
+    when = datetime(2025, 11, 25, tzinfo=UTC)
+    body = "\n\n".join(f"{word} {text} " + "x " * 550 for word, text in (
+        ("first", "shared"), ("middle", "unmatched"), ("last", "shared"),
+    ))
+    source = CommentRevision(
+        target=WorkItemIdentity(**UI), event_key="commented:1",
+        source_url="https://example.org/comment/1", content_hash=sha256(body.encode()).hexdigest(),
+        created_at=when, updated_at=when, observed_at=when,
+    )
+    full = OwnedEvent(owning_target=source.target, event=ExecutionEvent(
+        event_key=source.event_key, event_type="commented", occurred_at=when,
+        updated_at=when, observed_at=when, source_url=source.source_url,
+        content_hash=source.content_hash, body=body, milestone_title=None,
+        related_target=None, related_url=None,
+    ))
+    other = source.model_copy(update={
+        "event_key": "commented:2", "source_url": "https://example.org/comment/2",
+        "content_hash": sha256(b"shared unrelated").hexdigest(),
+    })
+    parts = list(segment_comment(source, body))
+    docs = [*parts, *segment_comment(other, "shared unrelated")]
+    return parts, full, SearchService(docs)
+
+
+def search_comments(tools, query):
+    return asyncio.run(tools.dispatch("search_evidence", {
+        "query": query, "target": UI, "source_types": ["comment"],
+    }))
+
+
+def test_split_search_preserves_matching_parts_and_unrelated_hit(split_comment):
+    parts, full, search = split_comment
+    state = investigation(root=UI)
+    tools = ToolDispatcher(state, Mock(), search, Mock())
+    hits = search.search("shared", target=full.owning_target, cutoff=state.scope.cutoff)
+    assert len(hits) == 3
+    result = search_comments(tools, "shared")
+    assert result["outcome"] == "success"
+    assert len(result["aliases"]) == 2
+    alias, = [k for k, v in result["evidence"].items() if "first" in v["text"]]
+    assert "last" in result["evidence"][alias]["text"]
+    assert "middle" not in result["evidence"][alias]["text"]
+    assert state.registry.resolve(alias).passages == (parts[0], parts[2])
+    assert any(v["text"] == "shared unrelated" for v in result["evidence"].values())
+    assert search_comments(tools, "last")["evidence"] == {}
+    assert state.registry.register(full) == alias
+    assert state.registry.new_evidence()[alias]["text"] == full.event.body
+    assert search_comments(tools, "first")["evidence"] == {}
+    assert state.registry.resolve(alias) == full
+    tools.pool.connection.assert_not_called()
+
+
+def test_split_search_accumulates_across_queries_and_respects_cutoff(split_comment):
+    parts, full, search = split_comment
+    state = investigation(root=UI)
+    tools = ToolDispatcher(state, Mock(), search, Mock())
+    assert search_comments(tools, "last")["aliases"] == ["E1"]
+    assert state.registry.resolve("E1") == parts[2]
+    second = search_comments(tools, "first")
+    assert second["aliases"] == ["E1"]
+    assert second["evidence"] == state.registry.compact()
+    assert state.registry.resolve("E1").passages == (parts[0], parts[2])
+    assert state.registry.bytes_used == len(state.registry.serialize())
+    earlier = ToolDispatcher(investigation(root=UI, day=25), Mock(), search, Mock())
+    assert earlier.state.scope.cutoff == full.event.updated_at
+    assert search_comments(earlier, "shared")["outcome"] == "empty"
+    assert earlier.state.registry.compact() == {}
+
+
+def test_conflicting_search_passages_do_not_replace_existing_evidence(split_comment):
+    parts, _, _ = split_comment
+    conflict = parts[0].model_copy(update={"retrieval_text": "conflicting text"})
+    state = investigation(root=UI)
+    tools = ToolDispatcher(state, Mock(), SearchService([parts[0], conflict]), Mock())
+    assert search_comments(tools, "first")["aliases"] == ["E1"]
+    assert search_comments(tools, "conflicting")["outcome"] == "error"
+    assert state.registry.resolve("E1") == parts[0]
+    assert state.registry.new_evidence() == {}
+
+
+def test_split_search_overflow_is_atomic(split_comment):
+    parts, _, search = split_comment
+    state = investigation(root=UI, max_evidence_bytes=2000)
+    tools = ToolDispatcher(state, Mock(), search, Mock())
+    assert search_comments(tools, "first")["aliases"] == ["E1"]
+    before = state.registry.serialize()
+    result = search_comments(tools, "shared")
+    assert result["outcome"] == "budget_exhausted" and result["reason"] == "evidence_bytes"
+    assert state.registry.serialize() == before and state.registry.new_evidence() == {}
+    assert state.registry.resolve("E1") == parts[0]
+    assert search_comments(tools, "unrelated")["aliases"] == ["E2"]
 
 
 def test_search_can_authorize_only_structured_checklist_links(services):
