@@ -120,6 +120,13 @@ async def get_target_history(
     )
 
 
+def relationship_endpoints(
+    owner: WorkItemIdentity, related: WorkItemIdentity, event_type: str,
+) -> tuple[WorkItemIdentity, WorkItemIdentity]:
+    """Cross-references and passive block events are recorded on the destination."""
+    return (owner, related) if event_type in ("blocks", "unblocks") else (related, owner)
+
+
 async def get_related_targets(
     conn: AsyncConnection,
     target: WorkItemIdentity,
@@ -146,11 +153,7 @@ async def get_related_targets(
             continue
         neighbor = WorkItemIdentity.model_validate(row)
         owner, related = (target, neighbor) if row["owns_event"] else (neighbor, target)
-        # Cross-references and passive block events are recorded on the destination.
-        if row["event_type"] in ("blocks", "unblocks"):
-            source, destination = owner, related
-        else:
-            source, destination = related, owner
+        source, destination = relationship_endpoints(owner, related, row["event_type"])
         event = RelationshipEvent(
             source=source,
             destination=destination,

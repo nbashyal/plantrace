@@ -3,11 +3,16 @@ from datetime import date, datetime
 from app.models.evidence import Evidence, PlanSnapshot, SearchHit, SourceType, WorkItemIdentity
 from app.retrieval.lexical import rank, tokenize
 from app.retrieval.segmentation import execution_eligible
+from app.services.evidence import latest_plan_snapshots
 
 
 class SearchService:
     def __init__(self, documents: list[Evidence]):
-        self._documents = [(doc, tokenize(doc.retrieval_text)) for doc in documents]
+        latest = latest_plan_snapshots(documents)
+        self._documents = [
+            (doc, tokenize(doc.retrieval_text)) for doc in documents
+            if not isinstance(doc.source, PlanSnapshot) or doc.source in latest
+        ]
 
     def search(
         self,

@@ -7,27 +7,34 @@ from app.models.evidence import ChecklistResult, Evidence, PlanSnapshot, WorkIte
 _PLAN_URL = re.compile(r"https://github\.com/microsoft/vscode/issues/[0-9]+")
 
 
+def latest_plan_snapshots(documents: list[Evidence]) -> set[PlanSnapshot]:
+    """Select the latest microsoft/vscode snapshot per plan before filtering by month."""
+    latest: dict[str, PlanSnapshot] = {}
+    for doc in documents:
+        source = doc.source
+        if not isinstance(source, PlanSnapshot) or not _PLAN_URL.fullmatch(source.source_url):
+            continue
+        previous = latest.get(source.source_url)
+        if previous is None or (source.observed_at, source.snapshot_id) > (
+            previous.observed_at, previous.snapshot_id
+        ):
+            latest[source.source_url] = source
+    return set(latest.values())
+
+
 class EvidenceService:
     """Read the latest retrospective plans represented in the supplied corpus."""
 
     def __init__(self, documents: list[Evidence]):
-        # The canonical issue URL identifies a plan across snapshots. Select
-        # before grouping by month so a corrected period retires the old one.
-        latest: dict[str, PlanSnapshot] = {}
+        latest = latest_plan_snapshots(documents)
         by_snapshot: dict[int, list[Evidence]] = {}
         for doc in documents:
             source = doc.source
-            if not isinstance(source, PlanSnapshot) or not _PLAN_URL.fullmatch(source.source_url):
-                continue
-            previous = latest.get(source.source_url)
-            if previous is None or (source.observed_at, source.snapshot_id) > (
-                previous.observed_at, previous.snapshot_id
-            ):
-                latest[source.source_url] = source
-            by_snapshot.setdefault(source.snapshot_id, []).append(doc)
+            if isinstance(source, PlanSnapshot) and source in latest:
+                by_snapshot.setdefault(source.snapshot_id, []).append(doc)
 
         self._months: dict[date, list[Evidence]] = {}
-        for source in sorted(latest.values(), key=lambda s: s.snapshot_id):
+        for source in sorted(latest, key=lambda s: s.snapshot_id):
             docs = by_snapshot[source.snapshot_id]
             docs.sort(key=lambda d: (d.start_line, d.part))
             self._months.setdefault(source.reporting_period, []).extend(docs)

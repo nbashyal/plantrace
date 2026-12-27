@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -66,6 +66,31 @@ def test_month_defaults_to_planning_before_scoring(service):
     )
     assert all(hit.evidence.source.reporting_period == month for hit in hits)
     assert service.search("closing focus", month=date(2025, 12, 1)) == []
+
+
+def test_only_latest_scoped_plans_affect_top_one_and_score(corpus):
+    intro = next(d for d in corpus if d.source_type == "plan_intro" and d.source.snapshot_id == 9)
+    month = intro.source.reporting_period
+
+    def matching(**changes):
+        return intro.model_copy(update={
+            "source": intro.source.model_copy(update=changes), "retrieval_text": "week " * 20,
+        })
+
+    foreign = matching(snapshot_id=100, source_url="https://github.com/other/vscode/issues/1")
+    older = matching(snapshot_id=101, observed_at=intro.source.observed_at - timedelta(days=1))
+    other_month = matching(
+        snapshot_id=102, reporting_period=date(2025, 10, 1),
+        source_url="https://github.com/microsoft/vscode/issues/2",
+    )
+    expected = SearchService([intro]).search("week", month=month, top_k=1)
+    service = SearchService([foreign, older, other_month, intro])
+    (hit,) = service.search("week", month=month, top_k=1)
+    assert hit.evidence is intro and hit.score == expected[0].score
+
+    # A corrected period must retire the old snapshot before filtering by month.
+    corrected = matching(snapshot_id=103, reporting_period=date(2025, 10, 1))
+    assert SearchService([intro, corrected]).search("week", month=month) == []
 
 
 def test_explicit_monthly_execution_scope_respects_target_and_cutoff(service):

@@ -1,11 +1,11 @@
 """In-memory evidence and limits for one investigation. No tool execution."""
 
 import json
-import re
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 from datetime import UTC, date, datetime
 from time import monotonic
+from typing import get_args
 
 from pydantic import BaseModel
 
@@ -17,10 +17,12 @@ from app.models.investigation import (
     InvestigationScope,
     Outcome,
     OwnedEvent,
+    Rejection,
     ToolCall,
 )
 from app.models.metrics import MonthlyMetrics, PeriodComparison, PlanSource, RecurrenceSummary
 from app.retrieval.segmentation import execution_eligible
+from app.services.relationships import relationship_endpoints
 
 
 class BudgetExceeded(RuntimeError):
@@ -100,12 +102,15 @@ def _compact(record: EvidenceRecord) -> dict:
         view["updated_at"] = event.updated_at.isoformat()
     if isinstance(record, RelationshipEvent):
         view.update(source=_target(record.source), destination=_target(record.destination))
+    elif record.event.related_target:
+        source, destination = relationship_endpoints(
+            record.owning_target, record.event.related_target, record.event.event_type
+        )
+        view.update(source=_target(source), destination=_target(destination))
     else:
         view["target"] = _target(record.owning_target)
         if event.body is not None:
             view["text"] = event.body
-        if event.related_target:
-            view["related_target"] = _target(event.related_target)
         if event.milestone_title:
             view["milestone"] = event.milestone_title
     return view
@@ -279,8 +284,7 @@ class InvestigationState:
         item = self.registry.resolve(alias)
         if not (
             isinstance(item, Evidence) and isinstance(item.source, PlanSnapshot)
-            and item.source.reporting_period in (self.scope.month, self.scope.compare_to)
-            and re.fullmatch(r"https://github.com/microsoft/vscode/issues/[0-9]+", item.source.source_url)
+            and self.scope.includes_plan(item.source)
             and item.checklist and target in item.checklist.linked_targets
         ):
             raise ValueError("Root requires an in-scope planning link")
@@ -296,14 +300,17 @@ class InvestigationState:
 
     def has_called(self, name: str, arguments: dict) -> bool:
         args = _normalize(arguments)
-        return any(call.name == name.strip() and call.arguments == args for call in self._calls)
+        return any(
+            call.name == name.strip() and call.arguments == args and call.outcome not in get_args(Rejection)
+            for call in self._calls
+        )
 
     def record_tool(
         self, name: str, arguments: dict, outcome: Outcome,
         records: Iterable[EvidenceRecord] = (),
     ) -> ToolCall:
         self._check("tool_calls")
-        if self.has_called(name, arguments):
+        if outcome not in get_args(Rejection) and self.has_called(name, arguments):
             raise ValueError("Duplicate tool request")
         call = ToolCall(name=name.strip(), arguments=_normalize(arguments), outcome=outcome)
         aliases = self.registry.register_many(records)

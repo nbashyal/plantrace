@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, date, datetime
 from typing import Literal, Self
 
@@ -5,7 +6,7 @@ from pydantic import (
     AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator,
 )
 
-from app.models.evidence import Evidence, WorkItemIdentity
+from app.models.evidence import Evidence, PlanSnapshot, WorkItemIdentity
 from app.models.execution import ExecutionEvent, RelationshipEvent
 from app.models.metrics import MonthlyMetrics, PeriodComparison, RecurrenceSummary
 
@@ -34,6 +35,11 @@ class InvestigationScope(BaseModel, frozen=True):
             raise ValueError("Comparison month must precede reporting month")
         return self
 
+    def includes_plan(self, source: PlanSnapshot) -> bool:
+        return source.reporting_period in (self.month, self.compare_to) and bool(
+            re.fullmatch(r"https://github.com/microsoft/vscode/issues/[0-9]+", source.source_url)
+        )
+
 
 class InvestigationBudget(BaseModel, frozen=True):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
@@ -55,7 +61,8 @@ class OwnedEvent(BaseModel, frozen=True):
 EvidenceRecord = (
     Evidence | MonthlyMetrics | PeriodComparison | RecurrenceSummary | OwnedEvent | RelationshipEvent
 )
-Outcome = Literal["success", "empty", "unavailable", "error"]
+Rejection = Literal["invalid_arguments", "unauthorized", "duplicate", "budget_exhausted"]
+Outcome = Literal["success", "empty", "unavailable", "error"] | Rejection
 
 
 class ToolCall(BaseModel, frozen=True):
