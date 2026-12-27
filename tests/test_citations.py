@@ -17,6 +17,7 @@ from app.models.investigation import ExecutionBudget, OwnedEvent
 from app.retrieval.corpus import load_corpus
 from app.retrieval.segmentation import segment_comment
 from app.services.analytics import compare_periods, get_recurring_targets
+from app.services import insights
 from app.services.citations import resolve_evidence
 from app.services.relationships import get_related_targets, get_target_history
 from app.services.search import SearchService
@@ -250,9 +251,10 @@ def test_scripted_october_cli(monkeypatch, capsys):
     monkeypatch.setenv("CUTOFF", CUTOFF.isoformat())
     monkeypatch.delenv("COMPARE_TO", raising=False)
     monkeypatch.delenv("TARGET", raising=False)
-    monkeypatch.setattr(live, "Path", MagicMock())
-    monkeypatch.setattr(live, "AsyncOpenAI", MagicMock())
-    monkeypatch.setattr(live, "OpenAIAdapter", MagicMock(return_value=AsyncMock(side_effect=scripted, decisions=[])))
+    monkeypatch.setattr(insights, "Path", MagicMock())
+    monkeypatch.setattr(insights, "AsyncOpenAI", MagicMock())
+    adapter = AsyncMock(side_effect=scripted, decisions=[], reported_model=None)
+    monkeypatch.setattr(insights, "OpenAIAdapter", MagicMock(return_value=adapter))
     assert asyncio.run(live.main()) == 0
     output = json.loads(capsys.readouterr().out)
     assert output["citations"] == [row["alias"] for row in output["evidence"]]

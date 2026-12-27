@@ -98,6 +98,7 @@ class OpenAIAdapter:
         self._model = model
         self._reasoning_effort = reasoning_effort
         self.decisions: list[DecisionStats] = []
+        self.reported_model: str | None = None
 
     async def __call__(self, context: dict) -> ToolRequest | Finish | None:
         start = monotonic()
@@ -123,7 +124,8 @@ class OpenAIAdapter:
                     store=False,
                     timeout=seconds,
                 )
-            stats.model = response.model or self._model
+            self.reported_model = _diagnostic(response.model, r"[a-zA-Z0-9][a-zA-Z0-9_.:-]*")
+            stats.model = self.reported_model or self._model
             usage = response.usage
             if usage is not None:
                 stats.input_tokens = getattr(usage, "input_tokens", None)

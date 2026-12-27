@@ -19,6 +19,7 @@ from app.agent.tools import ToolDispatcher, tool_definitions
 from app.config import Settings
 from app.models.evidence import Evidence, PlanSnapshot
 from app.models.investigation import InvestigationScope
+from app.services import insights
 from app.services.evidence import EvidenceService
 from app.services.search import SearchService
 
@@ -423,8 +424,8 @@ def test_live_command_validates_scope_and_fails_closed_without_secret(monkeypatc
     monkeypatch.setenv("MONTH", "2025-09")
     monkeypatch.setenv("CUTOFF", "2025-10-01")
     secret, client = Mock(), Mock()
-    monkeypatch.setattr(live, "Path", secret)
-    monkeypatch.setattr(live, "AsyncOpenAI", client)
+    monkeypatch.setattr(insights, "Path", secret)
+    monkeypatch.setattr(insights, "AsyncOpenAI", client)
     assert asyncio.run(live.main()) == 2
     secret.assert_not_called()
     monkeypatch.setenv("CUTOFF", "2025-10-01T00:00:00Z")

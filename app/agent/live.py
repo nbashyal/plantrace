@@ -6,21 +6,12 @@ import os
 import sys
 from dataclasses import asdict
 from datetime import date, datetime
-from pathlib import Path
 
-from openai import AsyncOpenAI
-
-from app.agent.context import InvestigationState
-from app.agent.openai_adapter import OpenAIAdapter
-from app.agent.orchestrator import run_investigation
-from app.agent.tools import Target, ToolDispatcher
+from app.agent.tools import Target
 from app.config import Settings
 from app.db import create_pool
 from app.models.investigation import InvestigationScope
-from app.retrieval.corpus import load_corpus
-from app.services.citations import resolve_evidence
-from app.services.evidence import EvidenceService
-from app.services.search import SearchService
+from app.services.insights import InsightsService, provider_client
 
 
 def _request() -> tuple[str, InvestigationScope]:
@@ -46,40 +37,31 @@ async def main() -> int:
               file=sys.stderr)
         return 2
     try:
-        key = Path("/run/secrets/openai_api_key").read_text(encoding="utf-8").strip()
-        if not key:
-            raise ValueError
+        provider = await provider_client()
     except (OSError, ValueError):
         print("A readable OpenAI Docker secret is required for hosted inference.", file=sys.stderr)
         return 2
 
-    async with AsyncOpenAI(api_key=key, max_retries=0) as client, create_pool(settings) as pool:
-        async with pool.connection() as conn:
-            corpus = await load_corpus(conn)
-        state = InvestigationState(question, scope)
-        dispatcher = ToolDispatcher(state, EvidenceService(corpus), SearchService(corpus), pool)
-        adapter = OpenAIAdapter(
-            client, settings.openai_model, reasoning_effort=settings.openai_reasoning_effort
-        )
-        await run_investigation(dispatcher, adapter)
-        evidence = resolve_evidence(state.brief, state.registry) if state.brief else []
-        citations = state.citations
+    async with provider as client, create_pool(settings) as pool:
+        service = await InsightsService.create(pool, client, settings)
+        result = await service.investigate(question, scope)
+        citations = result.brief.citations if result.brief else ()
         print(json.dumps({
-            "termination_reason": state.termination_reason,
-            "brief": state.brief.model_dump(mode="json") if state.brief else None,
+            "termination_reason": result.termination_reason,
+            "brief": result.brief.model_dump(mode="json") if result.brief else None,
             "citations": citations,
-            "evidence": [record.model_dump(mode="json") for record in evidence],
+            "evidence": [record.model_dump(mode="json") for record in result.evidence],
             "tool_calls": [
                 {
                     "name": call.name, "outcome": call.outcome,
                     "aliases": [alias for alias in call.evidence_aliases if alias in citations],
                 }
-                for call in state.tool_calls
+                for call in result.calls
             ],
-            "evidence_bytes": state.registry.bytes_used,
-            "decisions": [asdict(stats) for stats in adapter.decisions],
+            "evidence_bytes": result.evidence_bytes,
+            "decisions": [asdict(stats) for stats in result.decisions],
         }, indent=2))
-        return 0 if state.termination_reason == "finished" else 1
+        return 0 if result.termination_reason == "finished" else 1
 
 
 if __name__ == "__main__":
