@@ -8,6 +8,7 @@ FROM base AS test
 COPY requirements-dev.txt .
 RUN pip install --no-cache-dir -r requirements-dev.txt
 COPY app/ app/
+COPY evals/ evals/
 COPY tests/ tests/
 USER 10001:10001
 CMD ["python", "-m", "pytest", "-p", "no:cacheprovider", "-q"]

@@ -6,3 +6,5 @@
 !app/agent/domain.md
 !tests/
 !tests/**/*.py
+!evals/
+!evals/*.py

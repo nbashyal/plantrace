@@ -8,6 +8,7 @@ Run `make start` from this directory with Make and Docker Compose v2 or later. O
 | `make verify` | Run [scripts/verify.sql](scripts/verify.sql) to check source counts, full-row SHA-256 digests, identity sequences, constraints and indexes. |
 | `make psql` | Open a local SQL session inside the container. Exit with `\q`. |
 | `make test` | Start the database if needed and run pytest in a separate Docker image against the local socket. |
+| `make eval` | Run the offline scripted evaluations, cutoff checks and evidence ablations. |
 | `make logs` | Follow the last 100 lines and new output from both services. |
 | `make stop` | Stop both services and retain the database volume. |
 | `make investigate` | Opt in to one hosted investigation using the local evidence and the OpenAI Responses API. |
@@ -76,6 +77,21 @@ plausible with limitations, **4 strong** has direct or converging support and
 computation. Four out of five does not mean an 80% probability. Abstentions
 and operational failures have no score. PlanTrace checks structure, references
 and source eligibility. Semantic support still needs review.
+
+```sh
+make eval
+make eval CASE=python-late
+make eval-saved CASE=python-late < result.log
+```
+
+These commands use the network-disabled test container and local database.
+The first two run authored test doubles. The last accepts a matching current
+CLI JSON result on stdin. It can verify cited records against the frozen dataset
+but cannot reconstruct uncited retrieval or certify the original question.
+Inspect `acquired`, `cited`, `citation_integrity`, resolution agreement and
+confidence ranges separately. Null means unavailable or unscored. The
+[review guide](evals/README.md) describes the cases, negative controls and
+historical observations. No evaluation command launches hosted inference.
 
 ## Health checks
 
