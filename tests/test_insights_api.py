@@ -175,7 +175,20 @@ def test_planning_comparison_and_telemetry(monkeypatch):
         assert meta == {"requested_model": "gpt-5.4", "reported_model": "mock-reported-model",
                         "reasoning_effort": "low", "tool_calls": 2, "model_decisions": 3,
                         "input_tokens": 300, "cached_input_tokens": 12, "output_tokens": 60, "reasoning_tokens": 21}
-        assert set(body) == {"termination_reason", "scope", "brief", "evidence", "metadata"}
+        trace = body["trace"]
+        assert trace["resolution"] == "complete" and trace["termination_reason"] == "finished"
+        assert trace["cited_aliases"] == ["E1", "E3", "E2"]
+        assert trace["budget"]["max_tool_calls"] == 5
+        steps = trace["steps"]
+        assert [s["action"] for s in steps] == ["tool", "tool", "finish"]
+        assert [s["remaining_model_decisions"] for s in steps] == [5, 4, 3]
+        assert [s["remaining_tool_calls"] for s in steps] == [4, 3, 3]
+        assert all(s["model_latency_ms"] > 0 for s in steps)
+        assert all(s["tool_latency_ms"] > 0 for s in steps[:2])
+        assert steps[-1]["tool_latency_ms"] is None and not steps[-1]["dispatched"]
+        for key in ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens"):
+            assert sum(s[key] for s in steps) == meta[key]
+        assert set(body) == {"termination_reason", "scope", "brief", "evidence", "metadata", "trace"}
         assert not any(key in result.text for key in ("content_hash", "parser_version", "instructions", "provider_request_id"))
 
 
@@ -211,6 +224,27 @@ def test_october_execution_history(monkeypatch):
         assert item["excerpt"]["start_line"] == 50 and item["linked_targets"] == [ENV]
         assert comment["source_url"].endswith("#issuecomment-3492360091")
         assert body["metadata"]["input_tokens"] is None and body["metadata"]["reasoning_tokens"] is None
+        trace = body["trace"]
+        assert trace["max_depth"] == 2 and trace["resolution"] == "partial"
+        root, first, second, last, finish_step = trace["steps"]
+        assert root["new_targets"] == [{"target": ENV, "depth": 0}]
+        assert {"target": PET, "depth": 1} in first["new_targets"]
+        assert second["new_targets"] == [{"target": PET | {"number": 263}, "depth": 2}]
+        assert [s["target_depth"] for s in (first, second, last)] == [0, 1, 2]
+        assert not last["new_targets"] and last["coverage"]["graph_depth_limit"]
+        assert last["coverage"]["timeline"] == "partial" and last["outcome"] == "success"
+        seen = set()
+        for index, step in enumerate(trace["steps"], 1):
+            assert step["index"] == index
+            returned = set(step["returned_aliases"])
+            assert returned - seen == set(step["new_aliases"])
+            assert returned & seen == set(step["reused_aliases"])
+            seen |= returned
+        assert second["reused_aliases"] and last["reused_aliases"]
+        assert len(seen) > len(trace["cited_aliases"]) == 3
+        assert finish_step["input_tokens"] is None and finish_step["reasoning_tokens"] is None
+        assert finish_step["evidence_bytes"] == last["evidence_bytes"] > first["evidence_bytes"] > 0
+        assert comment["excerpt"] not in json.dumps(trace, ensure_ascii=False)
 
 
 def test_missing_secret_keeps_metrics_available(monkeypatch):
@@ -251,12 +285,17 @@ def test_provider_failures_sanitized_and_capacity_released(monkeypatch, step, st
     with hosted(monkeypatch, step, ABSTAIN) as (client, requests):
         failed = client.post("/insights", json=REQUEST)
         assert failed.status_code == status and len(requests) == 1
-        assert set(failed.json()) == {"detail", "termination_reason"} and "private" not in failed.text
+        assert set(failed.json()) == {"detail", "termination_reason", "trace"} and "private" not in failed.text
         assert failed.json()["termination_reason"] in ("model_error", "invalid_decision")
         success = client.post("/insights", json=REQUEST)
         assert success.status_code == 200 and len(requests) == 2
         assert success.json()["brief"] == ABSTAIN and not success.json()["evidence"]
         assert success.json()["metadata"]["model_decisions"] == 1
+        failed_step, = failed.json()["trace"]["steps"]
+        assert not failed_step["dispatched"] and failed_step["action"] in ("model_error", "invalid_decision")
+        trace = success.json()["trace"]
+        assert trace["steps"][0]["action"] == "abstain"
+        assert trace["cited_aliases"] == [] and trace["resolution"] == "insufficient_evidence"
 
 
 @pytest.mark.parametrize("budget,reason", [
@@ -273,7 +312,15 @@ def test_budget_exhaustion_returns_no_answer(monkeypatch, budget, reason):
         monkeypatch.setattr(insights, "OpenAIAdapter", Mock(return_value=adapter))
         result = client.post("/insights", json=REQUEST)
         assert result.status_code == 503 and reason == result.json()["termination_reason"]
-        assert set(result.json()) == {"detail", "termination_reason"}
+        assert set(result.json()) == {"detail", "termination_reason", "trace"}
+        step, = result.json()["trace"]["steps"]
+        assert step["input_tokens"] is None
+        assert step["dispatched"] == (reason != "tool_calls")
+        if reason == "evidence_bytes":
+            assert step["outcome"] == "budget_exhausted" and step["evidence_bytes"] == 0
+            assert not step["new_aliases"]
+        if reason == "tool_calls":
+            assert step["tool"] == "get_metrics" and step["outcome"] is step["tool_latency_ms"] is None
 
 
 def test_local_errors_are_sanitized(monkeypatch):
@@ -281,11 +328,13 @@ def test_local_errors_are_sanitized(monkeypatch):
         monkeypatch.setattr(main.app.state.pool, "connection", Mock(side_effect=RuntimeError("private SQL")))
         result = client.post("/insights", json=REQUEST)
         assert result.status_code == 503 and "private" not in result.text
+        assert result.json()["trace"]["steps"][0]["outcome"] == "error"
         monkeypatch.setattr(insights, "resolve_evidence", Mock(side_effect=ValueError("private URL")))
         monkeypatch.setattr(insights, "OpenAIAdapter", Mock(return_value=AsyncMock(
             return_value={"action": "finish", "brief": ABSTAIN}, decisions=[], reported_model=None)))
         result = client.post("/insights", json=REQUEST)
         assert result.status_code == 500 and "private" not in result.text
+        assert result.json()["trace"]["steps"][0]["action"] == "abstain"
 
 
 def test_recovered_tool_failure_preserves_cited_partial_answer(monkeypatch):
@@ -302,6 +351,10 @@ def test_recovered_tool_failure_preserves_cited_partial_answer(monkeypatch):
         calls = json.loads(requests[-1]["input"])["tool_calls"]
         assert [call["outcome"] for call in calls] == ["error", "success"]
         assert result.status_code == 200 and "private" not in result.text
+        failed, recovered, finish = result.json()["trace"]["steps"]
+        assert failed["outcome"] == "error" and failed["new_aliases"] == []
+        assert recovered["outcome"] == "success" and recovered["new_aliases"][0] == "E1"
+        assert finish["action"] == "finish"
         assert result.json()["brief"]["resolution"] == "partial"
         assert [item["alias"] for item in result.json()["evidence"]] == ["E1"]
 
@@ -378,6 +431,10 @@ def test_concurrent_requests_isolate_registry_targets_and_telemetry(monkeypatch)
             for result, month in zip(results, ("2025-09", "2025-10")):
                 item, = result.json()["evidence"]
                 assert item["month"] == month + "-01" and item["alias"] == "E1"
+                trace = result.json()["trace"]
+                assert trace["steps"][0]["arguments"] == {"month": month + "-01"}
+                assert trace["max_depth"] == (None if month == "2025-09" else 0)
+                assert trace["steps"][0]["new_aliases"][0] == "E1"
                 meta = result.json()["metadata"]
                 assert meta["model_decisions"] == 2 and meta["tool_calls"] == 1
                 assert meta["input_tokens"] == (200 if month == "2025-09" else None)

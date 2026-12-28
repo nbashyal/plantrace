@@ -13,6 +13,7 @@ from app.agent.context import InvestigationState
 from app.agent.openai_adapter import DecisionStats, OpenAIAdapter
 from app.agent.orchestrator import run_investigation
 from app.agent.tools import ToolDispatcher
+from app.agent.trace import InvestigationTrace
 from app.config import ReasoningEffort, Settings
 from app.models.citations import ResolvedEvidence
 from app.models.insights import ManagerBrief
@@ -25,6 +26,12 @@ from app.services.search import SearchService
 
 class CapacityExceeded(Exception):
     pass
+
+
+class EvidenceResolutionError(Exception):
+    def __init__(self, trace: InvestigationTrace):
+        super().__init__("Evidence resolution failed")
+        self.trace = trace
 
 
 class ExecutionMetadata(BaseModel):
@@ -47,6 +54,7 @@ class InvestigationResult:
     brief: ManagerBrief | None
     evidence: list[ResolvedEvidence]
     metadata: ExecutionMetadata
+    trace: InvestigationTrace
     # Local CLI diagnostics only.
     calls: tuple[ToolCallRecord, ...]
     decisions: tuple[DecisionStats, ...]
@@ -109,8 +117,26 @@ class InsightsService:
             dispatcher = ToolDispatcher(state, self.evidence, self.search, self.pool)
             adapter = OpenAIAdapter(self.client, self.settings.openai_model,
                                     reasoning_effort=self.settings.openai_reasoning_effort)
-            await run_investigation(dispatcher, adapter)
-            evidence = resolve_evidence(state.brief, state.registry) if state.brief else []
+
+            async def decide(context):
+                step = state.trace.steps[-1]
+                before = len(adapter.decisions)
+                try:
+                    return await adapter(context)
+                finally:
+                    if len(adapter.decisions) > before:
+                        stats = adapter.decisions[-1]
+                        step.model_latency_ms = stats.latency_ms
+                        step.input_tokens = stats.input_tokens
+                        step.cached_input_tokens = stats.cached_input_tokens
+                        step.output_tokens = stats.output_tokens
+                        step.reasoning_tokens = stats.reasoning_tokens
+
+            await run_investigation(dispatcher, decide)
+            try:
+                evidence = resolve_evidence(state.brief, state.registry) if state.brief else []
+            except Exception:
+                raise EvidenceResolutionError(state.trace) from None
             calls, decisions = state.tool_calls, tuple(adapter.decisions)
             metadata = ExecutionMetadata(
                 requested_model=self.settings.openai_model, reported_model=adapter.reported_model,
@@ -123,4 +149,4 @@ class InsightsService:
                 reasoning_tokens=_total(decisions, "reasoning_tokens"),
             )
             return InvestigationResult(state.termination_reason, scope, state.brief, evidence,
-                                       metadata, calls, decisions, state.registry.bytes_used)
+                                       metadata, state.trace, calls, decisions, state.registry.bytes_used)

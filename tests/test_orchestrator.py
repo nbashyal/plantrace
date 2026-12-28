@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from app.agent.context import InvestigationState
-from app.agent.orchestrator import run_investigation
+from app.agent.orchestrator import _context, run_investigation
 from app.agent.tools import ToolDispatcher
 from app.models.evidence import Evidence, PlanSnapshot
 from app.models.investigation import ExecutionBudget, InvestigationScope, ToolCallRecord
@@ -35,7 +35,7 @@ ABSTAIN = {"action": "finish", "brief": {
 }}
 
 
-def dispatcher(*, clock=None, **limits):
+def dispatcher(*, clock=None, compare_to=None, **limits):
     source = PlanSnapshot(
         snapshot_id=1, reporting_period=MONTH, parser_version="test",
         source_url="https://github.com/microsoft/vscode/issues/1", content_hash="internal",
@@ -48,7 +48,7 @@ def dispatcher(*, clock=None, **limits):
                  retrieval_text="Schedule pending."),
     ]
     state = InvestigationState(
-        "What is planned?", InvestigationScope(month=MONTH, cutoff=CUTOFF),
+        "What is planned?", InvestigationScope(month=MONTH, compare_to=compare_to, cutoff=CUTOFF),
         budget=ExecutionBudget(**limits), **({"clock": clock} if clock else {}),
     )
     return ToolDispatcher(state, EvidenceService(documents), SearchService(documents), Mock())
@@ -229,7 +229,9 @@ def test_cancellation_marks_state_and_propagates():
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert tools.state.termination_reason == "cancelled"
+        assert tools.state.termination_reason == tools.state.trace.termination_reason == "cancelled"
+        step, = tools.state.trace.steps
+        assert step.action == "interrupted" and not step.dispatched
 
     asyncio.run(run())
 
@@ -278,3 +280,65 @@ def test_invalid_assessment_rejects_result(assessment):
 def test_confidence_only_on_material_claims(brief):
     state = asyncio.run(run_investigation(dispatcher(), ScriptedModel(PLAN, FINISH | {"brief": brief})))
     assert state.termination_reason == "invalid_decision" and state.brief is None
+
+
+def test_trace_does_not_change_any_decision_input():
+    async def run():
+        tools = dispatcher(clock=lambda: 0)
+        control = dispatcher(clock=lambda: 0)
+        model = ScriptedModel(SEARCH, PLAN, FINISH)
+        state = await run_investigation(tools, model)
+        for view, action in zip(model.views, (SEARCH, PLAN, FINISH), strict=True):
+            control.state.use_decision()
+            assert view == _context(control.state)
+            if action["action"] == "tool":
+                await control.dispatch(action["name"], action["arguments"])
+        first, second, final = state.trace.steps
+        assert first.new_aliases == second.reused_aliases == ("E1",)
+        assert second.new_aliases == ("E2",)
+        assert final.evidence_bytes == len(state.registry.serialize())
+        assert state.trace.cited_aliases == ("E1",)
+
+    asyncio.run(run())
+
+
+def test_trace_keeps_rejections_empty_and_unavailable_without_raw_inputs():
+    target = {"owner": "private", "repository": "secret", "number": 2}
+    history = {"action": "tool", "name": "get_target_history", "arguments": {"target": target}}
+    empty = SEARCH | {"arguments": {"query": "private /tmp/secret SELECT Authorization: Bearer"}}
+    model = ScriptedModel(history, empty, empty, PLAN | {"arguments": {"month": "2024-09"}},
+                          PLAN | {"name": "private"}, ABSTAIN)
+    tools = dispatcher(max_tool_calls=5, max_model_decisions=6, compare_to=date(2024, 9, 1))
+    state = asyncio.run(run_investigation(tools, model))
+    steps = state.trace.steps
+    assert [s.outcome for s in steps] == ["unauthorized", "empty", "duplicate", "unavailable",
+                                         "invalid_arguments", None]
+    assert steps[3].coverage.status == "missing_plan"
+    assert steps[1].arguments["query_supplied"] and steps[4].tool is None
+    wire = state.trace.model_dump_json().lower()
+    assert not any(word in wire for word in ("private", "secret", "/tmp", "select ", "authorization", "bearer"))
+    assert [s.remaining_tool_calls for s in steps] == [4, 3, 2, 1, 0, 0]
+
+
+def test_cancellation_during_dispatch_records_no_invented_outcome():
+    async def run():
+        tools = dispatcher()
+        started = asyncio.Event()
+
+        async def block(*args):
+            started.set()
+            await asyncio.Event().wait()
+
+        tools.dispatch = block
+        task = asyncio.create_task(run_investigation(tools, ScriptedModel(PLAN)))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        trace = tools.state.trace
+        step, = trace.steps
+        assert trace.termination_reason == "cancelled"
+        assert step.dispatched and step.tool_latency_ms is not None and step.outcome is None
+        assert not step.returned_aliases and step.remaining_tool_calls == 4
+
+    asyncio.run(run())

@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from importlib.resources import files
+from time import monotonic
 from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, TypeAdapter, ValidationError
@@ -75,17 +76,24 @@ async def _loop(dispatcher: ToolDispatcher, model: Model) -> TerminationReason:
     state = dispatcher.state
     while True:
         state.use_decision()
+        step = state.trace.start(state)
         context = _context(state)
+        start = monotonic()
         try:
             raw = await model(context)
         except Exception:
+            step.action = "model_error"
             return "model_error"
+        finally:
+            if step.model_latency_ms is None:
+                step.model_latency_ms = (monotonic() - start) * 1000
         remaining = state.remaining()
         if not remaining["seconds"]:
             return "deadline"
         try:
             decision = _DECISION.validate_python(raw)
         except ValidationError:
+            step.action = "invalid_decision"
             return "invalid_decision"
 
         if isinstance(decision, Finish):
@@ -94,19 +102,30 @@ async def _loop(dispatcher: ToolDispatcher, model: Model) -> TerminationReason:
                 for alias in decision.brief.citations:
                     state.registry.resolve(alias)
             except KeyError:
+                step.action = "invalid_decision"
                 return "invalid_decision"
+            step.action = "abstain" if decision.brief.resolution == "insufficient_evidence" else "finish"
             state.brief = decision.brief
             return "finished"
 
+        state.trace.select_tool(decision.name)
         # The final decision can still answer after the last allowed tool call.
         if not remaining["tool_calls"]:
             return "tool_calls"
         if not remaining["evidence_bytes"]:
             return "evidence_bytes"
+        aliases, depths = state.registry.aliases, state.target_depths
+        step.dispatched = True
+        start = monotonic()
         try:
             result = await dispatcher.dispatch(decision.name, decision.arguments)
+            step.outcome = result["outcome"]
         except Exception:
+            step.outcome = "error"
             return "tool_error"
+        finally:
+            step.tool_latency_ms = (monotonic() - start) * 1000
+            state.trace.after_dispatch(state, step, aliases, depths)
         if result["outcome"] == "budget_exhausted":
             return result["reason"]
 
@@ -129,4 +148,8 @@ async def run_investigation(dispatcher: ToolDispatcher, model: Model) -> Investi
     except asyncio.CancelledError:
         state.termination_reason = "cancelled"
         raise
+    finally:
+        state.trace.termination_reason = state.termination_reason
+        state.trace.resolution = state.brief.resolution if state.brief else None
+        state.trace.cited_aliases = state.citations
     return state

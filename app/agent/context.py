@@ -9,6 +9,7 @@ from typing import get_args
 
 from pydantic import BaseModel
 
+from app.agent.trace import InvestigationTrace
 from app.models.evidence import CommentRevision, Evidence, PlanSnapshot, SearchHit, WorkItemIdentity
 from app.models.execution import RelationshipEvent
 from app.models.insights import ManagerBrief
@@ -155,6 +156,10 @@ class EvidenceRegistry:
                 raise ValueError("Ineligible execution revision")
 
     @property
+    def aliases(self) -> frozenset[str]:
+        return frozenset(self._records)
+
+    @property
     def bytes_used(self) -> int:
         return self._bytes_used
 
@@ -263,6 +268,7 @@ class InvestigationState:
         self._decisions = 0
         self._calls: list[ToolCallRecord] = []
         self._depths = {scope.target: 0} if scope.target else {}
+        self.trace = InvestigationTrace(budget=self.budget, max_depth=0 if scope.target else None)
         self._loop_started = False
         self.termination_reason: TerminationReason | None = None
         self.brief: ManagerBrief | None = None
@@ -288,6 +294,10 @@ class InvestigationState:
     @property
     def discovered_targets(self) -> frozenset[WorkItemIdentity]:
         return frozenset(self._depths)
+
+    @property
+    def target_depths(self) -> dict[WorkItemIdentity, int]:
+        return self._depths.copy()
 
     def remaining(self, target: WorkItemIdentity | None = None) -> dict:
         """Graph depth is path-specific. With no target, report the root allowance."""

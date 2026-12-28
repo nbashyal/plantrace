@@ -8,10 +8,13 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, computed_field, field_validator
 
 from app.agent.tools import Month, Target
+from app.agent.trace import InvestigationTrace
 from app.models.citations import ResolvedEvidence
 from app.models.insights import AssessedClaim, ConfidenceAssessment, ManagerBrief
 from app.models.investigation import InvestigationScope, TerminationReason
-from app.services.insights import CapacityExceeded, ExecutionMetadata, InsightsService, InvestigationResult
+from app.services.insights import (
+    CapacityExceeded, EvidenceResolutionError, ExecutionMetadata, InsightsService, InvestigationResult,
+)
 
 router = APIRouter()
 
@@ -59,11 +62,13 @@ class InsightResponse(BaseModel):
     brief: PublicBrief
     evidence: list[ResolvedEvidence]
     metadata: ExecutionMetadata
+    trace: InvestigationTrace
 
 
 class InsightError(BaseModel):
     detail: str
     termination_reason: TerminationReason | None = None
+    trace: InvestigationTrace | None = None
 
 
 def _failure(result: InvestigationResult) -> JSONResponse:
@@ -81,8 +86,8 @@ def _failure(result: InvestigationResult) -> JSONResponse:
         status, detail = 502, "Provider request failed or returned an invalid decision"
     else:
         status, detail = 503, "Investigation dependency unavailable"
-    error = InsightError(detail=detail, termination_reason=reason)
-    return JSONResponse(error.model_dump(), status_code=status)
+    error = InsightError(detail=detail, termination_reason=reason, trace=result.trace)
+    return JSONResponse(error.model_dump(mode="json"), status_code=status)
 
 
 @router.post("/insights", response_model=InsightResponse, responses={
@@ -113,11 +118,14 @@ async def post_insights(request: Request, body: InsightRequest) -> InsightRespon
         result = await service.investigate(body.question, scope)
     except CapacityExceeded:
         raise HTTPException(503, "Investigation capacity exhausted") from None
+    except EvidenceResolutionError as exc:
+        error = InsightError(detail="Investigation failed", trace=exc.trace)
+        return JSONResponse(error.model_dump(mode="json", exclude={"termination_reason"}), status_code=500)
     except Exception:
         raise HTTPException(500, "Investigation failed") from None
     if result.termination_reason != "finished" or result.brief is None:
         return _failure(result)
     # An alternative retrieval can still support a cited brief after a tool failure.
     if not result.evidence and any(call.outcome == "error" for call in result.calls):
-        raise HTTPException(503, "Investigation dependency unavailable")
+        return _failure(result)
     return InsightResponse.model_validate(result, from_attributes=True)
