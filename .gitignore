@@ -1,6 +1,8 @@
 .DS_Store
 .env
 .env.*
+openai_api_key
+github_token
 *.log
 *.dump
 *.backup

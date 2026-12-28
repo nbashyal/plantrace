@@ -13,6 +13,10 @@
 !frontend/tsconfig.json
 !frontend/index.html
 !frontend/src/
-!frontend/src/**
+!frontend/src/*.ts
+!frontend/src/*.tsx
+!frontend/src/*.css
+!frontend/src/*.svg
+!frontend/src/september.json
 !frontend/tests/
 !frontend/tests/*.ts
