@@ -21,7 +21,7 @@ The evaluator is copied only into the Docker test stage.
 | september-context | A one-development-week plan plausibly affects completion. Check competing explanations. |
 | july-denominators | Overall and non-deferred completion move in opposite directions. |
 | recurrence | Use distinct current targets and avoid inferring unfinished work. |
-| python-early / python-late | Same question on November 8 and 26. A dated status can be superseded. |
+| python-early / python-late | Same question through November 7 and 25 UTC, using exclusive cutoffs on November 8 and 26. |
 | replacement | Distinguish the first PR's closure from the replacement's merge. |
 | redirect | Require an explicit statement of scope change. |
 | unenriched | Withhold judgment on execution when the timeline is unavailable. |
@@ -47,12 +47,26 @@ composite pass mark. `score(..., unsupported={"summary"})` accepts explicit
 review labels for high unsupported scores (4 or 5). Omit labels to leave the
 dimension unknown. Usage totals include cached input and reasoning output once.
 
-`make eval-saved CASE=python-late < result.log` reads a single current CLI JSON
-object. Select the matching question and scope yourself. Only cited records
-are visible. Direction can reflect either initial lookup. Original authorization
-and alias allocation cannot be replayed from the public export. A future
-authorized hosted run can use the existing CLI and this same command. Keep
-raw responses local and ignored.
+Use `make eval-saved CASE=python-late < result.json` for your saved CLI result or
+`make eval-saved CASE=python-late < plantrace-2025-10.json` for a completed
+live dashboard download. Choose the matching question and scope. For dashboard
+results the runner rejects scope mismatches and reports exact question agreement.
+Review wording differences before interpreting scores. The prerecorded example
+has no detailed trace and cannot be scored through this path.
+
+For an exact `python-late` match, use October 2025 with no comparison or
+starting target and select November 25, 2025 (exclusive cutoff
+`2025-11-26T00:00:00Z`). Replace the dashboard suggestion with the case question.
+
+> What happened to October’s blocked Python environments work by the cutoff? Was the underlying change integrated?
+
+The escalation suggestion has different wording. It yields
+`question_matches: false` even when the scope matches. CLI exports omit
+the original question and scope, so check both yourself.
+
+Only cited records can be verified. Uncited aliases lack canonical source records,
+so acquisition recall stays null. Direction can reflect either initial lookup.
+Keep downloads and raw responses private and outside Git.
 
 The full run probes a merge and a final comment edit one microsecond before,
 exactly at and one microsecond after each boundary. Neither merge nor closure
@@ -64,15 +78,13 @@ would hold the synthesis prompt and scope fixed, blind reviewers to condition,
 randomize order and compare conclusion revisions, abstentions and support
 ratings across repeated trials.
 
-## Historical lessons and validation plan
+## Human review and validation plan
 
-The earlier October experiments predate these contracts. Two of ten completed
-investigations retrieved the merge. One still reversed the closure and merge
-order. Other traces show over-restrictive filtering, unauthorized retrieval,
-early stopping and unwarranted persistence of earlier status. The separate
-HTTP 400 produced no analytical answer. These observations cannot rank models.
-The optional local `python3 -m evals.history` adapter summarizes available
-October logs without printing their evidence or answers.
+Inspect the exported trace for tool choice, wasted calls, skipped leads and
+early stopping. The saved-result evaluator counts outcomes, calls, decisions
+and evidence bytes. Only scripted runs expose the full registry and traversal
+depths to the scorer. The checks evaluate recorded decisions and citations.
+They do not measure how often a live model chooses the right investigation.
 
 For independent verification, supply question, exclusive cutoff, brief,
 supporting and relevant uncited evidence, and coverage to a blinded reviewer
