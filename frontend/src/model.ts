@@ -83,7 +83,41 @@ export type Claim = {text: string; citations: string[]}
 export type Assessment = Claim & {
   confidence: {score: number; label: string; rationale: string; counterevidence: string[]; evidence_needed: string | null}
 }
+type Usage = {
+  input_tokens: number | null; cached_input_tokens: number | null
+  output_tokens: number | null; reasoning_tokens: number | null
+}
+export interface TraceStep extends Usage {
+  index: number
+  action: 'tool' | 'finish' | 'abstain' | 'invalid_decision' | 'model_error' | 'interrupted'
+  tool: 'get_metrics' | 'get_plan_context' | 'get_checklist_items' | 'get_target_history' | 'search_evidence' | null
+  dispatched: boolean
+  arguments: {
+    month?: string; compare_to?: string; target?: Target; source_types?: string[]
+    checked?: boolean; blocked?: boolean; deferred?: boolean; limit?: number; offset?: number
+    query_supplied?: boolean; heading_supplied?: boolean
+  } | null
+  coverage: {status: string; timeline: string | null; graph_depth_limit: boolean} | null
+  outcome: string | null
+  target_depth: number | null
+  new_targets: {target: Target; depth: number}[]
+  returned_aliases: string[]; new_aliases: string[]; reused_aliases: string[]
+  evidence_bytes: number; remaining_tool_calls: number; remaining_model_decisions: number
+  model_latency_ms: number | null; tool_latency_ms: number | null
+}
+export interface Trace {
+  budget: {max_tool_calls: number; max_model_decisions: number; max_graph_depth: number;
+    max_evidence_bytes: number; deadline_seconds: number}
+  max_depth: number | null
+  steps: TraceStep[]
+  termination_reason: string
+  resolution: Result['brief']['resolution'] | null
+  cited_aliases: string[]
+}
+
 export interface Result {
+  termination_reason?: string
+  trace?: Trace
   scope: {month: string; compare_to: string | null; cutoff: string; target: Target | null}
   brief: {
     resolution: 'complete' | 'partial' | 'insufficient_evidence'
@@ -94,8 +128,14 @@ export interface Result {
     limitations: string[]
   }
   evidence: Evidence[]
-  metadata: {requested_model: string; reported_model: string | null; tool_calls: number;
+  metadata: Partial<Usage> & {reasoning_effort?: string | null; requested_model: string; reported_model: string | null; tool_calls: number;
     model_decisions: number; latency_ms: number}
+}
+
+export function investigationJSON(question: string, result: Result) {
+  const {scope, brief, evidence, metadata, termination_reason, trace} = result
+  return JSON.stringify({question, scope, brief, evidence, metadata,
+    termination_reason: termination_reason ?? null, trace: trace ?? null}, null, 2)
 }
 
 export function summary({metrics: m, comparison}: Metrics) {

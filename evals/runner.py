@@ -1,4 +1,4 @@
-"""Offline replay of authored fixtures or a saved CLI result. No provider client."""
+"""Offline replay of authored fixtures or a saved CLI or dashboard result. No provider client."""
 
 import argparse
 import asyncio
@@ -6,16 +6,18 @@ import json
 import os
 import sys
 from collections import Counter, defaultdict
+from copy import deepcopy
 
 from pydantic import TypeAdapter
 
 from app.agent.context import InvestigationState
 from app.agent.orchestrator import run_investigation
 from app.agent.tools import ToolDispatcher
+from app.agent.trace import InvestigationTrace
 from app.config import Settings
 from app.db import create_pool
 from app.models.evidence import PlanSnapshot
-from app.models.investigation import OwnedEvent, Outcome, TerminationReason
+from app.models.investigation import InvestigationScope, OwnedEvent, Outcome, TerminationReason
 from app.retrieval.corpus import load_corpus
 from app.retrieval.segmentation import execution_eligible
 from app.services.analytics import compare_periods, get_monthly_metrics, get_recurring_targets
@@ -80,9 +82,34 @@ async def replay(case, pool, services):
     return state, result
 
 
+def _dashboard(case, saved):
+    """Adapt the public export to the cited-only scoring inputs. No replay of uncited records."""
+    trace = InvestigationTrace.model_validate(saved["trace"])
+    if InvestigationScope.model_validate(saved["scope"]) != case.scope:
+        raise ValueError("Dashboard scope differs from the evaluation case")
+    brief = deepcopy(saved["brief"])
+    for key in ("summary", "hypothesis"):
+        if brief.get(key):
+            brief[key]["confidence"].pop("label", None)
+    steps = trace.steps
+    return {
+        "termination_reason": saved["termination_reason"], "brief": brief,
+        "citations": list(trace.cited_aliases), "evidence": saved["evidence"],
+        "tool_calls": [{"outcome": step.outcome} for step in steps if step.dispatched],
+        "decisions": [step.model_dump() | {"latency_ms": step.model_latency_ms} for step in steps],
+        "evidence_bytes": steps[-1].evidence_bytes if steps else 0,
+    }
+
+
 async def evaluate(selected, saved=None, *, examples=False):
     if saved is not None and len(selected) != 1:
         raise ValueError("A saved result needs a single case")
+    mode = "scripted" if saved is None else "saved CLI (cited evidence only)"
+    dashboard = saved is not None and "trace" in saved
+    if dashboard:
+        mode = "dashboard (cited evidence only)"
+        question_matches = saved["question"] == selected[0].question
+        saved = _dashboard(selected[0], saved)
     reports = {}
     async with create_pool(Settings()) as pool:
         async with pool.connection() as conn:
@@ -107,6 +134,8 @@ async def evaluate(selected, saved=None, *, examples=False):
                 catalog = await reference(conn, docs, case.scope)
             report = score(case, result, catalog, acquired=acquired)
             report["behavior"] = trace
+            if dashboard:
+                report["question_matches"] = question_matches
             if examples:
                 report["example"] = result["brief"]
             if saved is None:
@@ -114,7 +143,7 @@ async def evaluate(selected, saved=None, *, examples=False):
                                        for kept, meta in variants(case.id, catalog)]
             reports[case.id] = report
     assessments = [a for r in reports.values() for a in r["confidence"].values()]
-    return {"mode": "scripted" if saved is None else "saved CLI (cited evidence only)",
+    return {"mode": mode,
             "temporal": temporal, "score_distribution": dict(Counter(a["score"] for a in assessments)),
             "range_checked": sum(a["in_range"] is not None for a in assessments),
             "without_assessment": [k for k, r in reports.items() if not r["confidence"]], "cases": reports}
@@ -123,7 +152,7 @@ async def evaluate(selected, saved=None, *, examples=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", default=os.getenv("CASE") or None, choices=[case.id for case in CASES])
-    parser.add_argument("--saved", action="store_true", help="Read one current CLI result from stdin")
+    parser.add_argument("--saved", action="store_true", help="Read one current CLI or dashboard result from stdin")
     args = parser.parse_args()
     if args.saved and not args.case:
         parser.error("--saved requires --case")
@@ -138,5 +167,5 @@ if __name__ == "__main__":
     except (KeyError, TypeError, ValueError, AttributeError):
         if not args.saved:
             raise
-        parser.error("Expected one current PlanTrace CLI result on stdin")
+        parser.error("Expected a CLI result or a live dashboard export with matching scope on stdin")
     print(json.dumps(data, indent=2, sort_keys=True, allow_nan=False))

@@ -1,5 +1,6 @@
 import {ArrowRight, CalendarDays, History, ChevronRight, Files, Lightbulb, Sparkles} from 'lucide-react'
 import {nameOf, nextStep, summary, type Claim, type Metrics, type Result} from './model.ts'
+import {InvestigationActivity} from './Trace'
 import {Source, EvidenceList} from './Details'
 import {period, type Answer} from './Ask'
 import {displayDay, resultDay} from './dates.ts'
@@ -138,6 +139,7 @@ export function FullBrief({answer, cite, another}: {answer: Answer; cite: Cite; 
         <dt>Duration</dt><dd>{(metadata.latency_ms/1000).toFixed(1)} seconds</dd>
         <dt>Model</dt><dd>{metadata.reported_model ?? metadata.requested_model}</dd>
       </dl>
+      <InvestigationActivity answer={answer} cite={cite}/>
       <p>Issue and pull request history is limited to the selected day in UTC and earlier. Plans are retrospective and may include later edits.</p>
     </details>
   </div>

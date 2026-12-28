@@ -371,3 +371,24 @@ details[open] > summary { margin-bottom: 12px }
 @media(prefers-reduced-motion:reduce) {
   * { animation: none !important; transition: none !important }
 }
+
+.brief .activity { list-style:none; padding:0; margin:20px 0 0 }
+.activity li { position:relative; padding:0 0 17px 38px }
+.activity li:not(:last-child)::before { content:""; position:absolute; top:23px; bottom:0; left:12px; border-left:1px solid #d7daf6 }
+.activity summary { display:grid; grid-template-columns:minmax(0,1fr) 16px; align-items:center; column-gap:6px; line-height:1.5 }
+.activity summary::-webkit-details-marker { display:none }
+.step-index { position:absolute; top:0; left:0; width:25px; line-height:25px; text-align:center; font-size:12px; color:var(--primary); background:#eeefff; border-radius:50% }
+.step-title { display:flex; align-items:center; gap:5px 9px; flex-wrap:wrap }
+.step-ok,.step-warning { border-radius:6px; font-size:11px; padding:2px 7px; color:#09665a; background:#e2f7f1 }
+.step-warning { color:#87550a; background:#fff4da }
+.step-info,.step-scope { grid-column:1; margin-top:3px; color:var(--muted); font-size:12px; font-weight:450 }
+.step-scope { color:#364262; font-weight:530 }
+.activity svg { grid-area:1/2/4; color:var(--muted) }
+.activity details[open] svg { transform:rotate(90deg) }
+.step-detail { background:#f7f8fc; border-radius:9px; padding:12px; font-size:12px; line-height:1.65 }
+.step-detail > div { margin-top:4px }
+.step-detail code { color:var(--primary) }
+.step-detail .uncited { background:#e7ebf2; color:#536078 }
+.technical { font-size:13px; border-block:1px solid var(--line); padding:12px 0 }
+.technical dl { font-variant-numeric:tabular-nums }
+.brief .export { margin:16px 0 }

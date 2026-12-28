@@ -187,3 +187,26 @@ def test_no_confidence_on_failure_or_range_for_unscored_claim():
     row = score(case, result, {})
     assert row["confidence"]["summary"]["in_range"] is None
     assert not row["citation_integrity"] and row["unresolved"] == ["E1"]
+
+
+def test_dashboard_export_preserves_cited_only_evaluation():
+    case = CASES_BY_ID["python-late"]
+
+    async def export():
+        async with create_pool(Settings()) as pool:
+            async with pool.connection() as conn:
+                docs = await load_corpus(conn)
+            state, data = await replay(case, pool, (EvidenceService(docs), SearchService(docs)))
+        data.pop("citations")
+        data["brief"]["summary"]["confidence"]["label"] = state.brief.summary.confidence.label
+        return dict(data, question=case.question, scope=case.scope.model_dump(mode="json"),
+                    trace=state.trace.model_dump(mode="json"))
+
+    saved = asyncio.run(export())
+    result = asyncio.run(evaluate([case], saved))["cases"][case.id]
+    assert result["citation_integrity"] and result["question_matches"]
+    assert result["cited"]["recall"] == 1 and result["acquired"] is None
+    assert result["behavior"]["calls"] == 4 and result["behavior"]["decisions"] == 5
+    assert result["usage"]["total_tokens"] is None
+    with pytest.raises(ValueError):
+        asyncio.run(evaluate([CASES_BY_ID["python-early"]], saved))
