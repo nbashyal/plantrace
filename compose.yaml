@@ -3,7 +3,9 @@ name: plantrace-baseline
 services:
   api:
     build: .
-    depends_on: [db]
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8010:8010"
     volumes:
@@ -17,6 +19,7 @@ services:
   db:
     image: postgres:16-alpine
     network_mode: none
+    command: [postgres, -c, hba_file=/etc/plantrace/pg_hba.conf, -c, ident_file=/etc/plantrace/pg_ident.conf]
     environment:
       POSTGRES_USER: plantrace
       POSTGRES_DB: plantrace
@@ -26,6 +29,9 @@ services:
     volumes:
       - baseline:/var/lib/postgresql/data
       - socket:/var/run/postgresql
+      - ./scripts/pg_hba.conf:/etc/plantrace/pg_hba.conf:ro
+      - ./scripts/pg_ident.conf:/etc/plantrace/pg_ident.conf:ro
+      - ./scripts/roles.sql:/docker-entrypoint-initdb.d/20-roles.sql:ro
       - type: bind
         source: ./data/baseline.sql
         target: /docker-entrypoint-initdb.d/10-baseline.sql

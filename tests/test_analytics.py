@@ -108,7 +108,7 @@ def test_comparison_only_nulls_undefined_rates():
     async def check():
         settings = Settings()
         async with await AsyncConnection.connect(
-            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+            host=settings.db_socket, dbname=settings.db_name, user="plantrace_fixture"
         ) as conn:
             # Make July entirely deferred in this session only.
             await conn.execute("""
@@ -159,7 +159,7 @@ def test_unrelated_repository_does_not_change_monthly_metrics():
     async def check():
         settings = Settings()
         async with await AsyncConnection.connect(
-            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+            host=settings.db_socket, dbname=settings.db_name, user="plantrace_fixture"
         ) as conn:
             june = date(2025, 6, 1)
             expected = await get_monthly_metrics(conn, june)
@@ -185,7 +185,7 @@ def test_snapshot_selection_and_zero_denominators():
         settings = Settings()
         # Connection-local views shadow the baseline without touching its rows.
         async with await AsyncConnection.connect(
-            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+            host=settings.db_socket, dbname=settings.db_name, user="plantrace_fixture"
         ) as conn:
             await conn.execute("""
                 CREATE TEMP VIEW iteration_plans AS
@@ -297,7 +297,7 @@ def test_recurrence_deduplicates_targets_but_retains_each_source_line():
     async def check():
         settings = Settings()
         async with await AsyncConnection.connect(
-            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+            host=settings.db_socket, dbname=settings.db_name, user="plantrace_fixture"
         ) as conn:
             await conn.execute("""
                 CREATE TEMP VIEW iteration_plans AS
@@ -339,7 +339,7 @@ def test_recurrence_coverage_gaps_and_empty_targets():
     async def check():
         settings = Settings()
         async with await AsyncConnection.connect(
-            host=settings.db_socket, dbname=settings.db_name, user=settings.db_user
+            host=settings.db_socket, dbname=settings.db_name, user="plantrace_fixture"
         ) as conn:
             await conn.execute("""
                 CREATE TEMP VIEW plan_snapshots AS

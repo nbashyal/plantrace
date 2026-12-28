@@ -10,7 +10,7 @@ Dates include the selected day in UTC. The frozen dataset’s latest GitHub revi
 |---|---|
 | `make start` | Build the API and wait for both services to be healthy. An empty `plantrace_baseline` volume loads [data/baseline.sql](data/baseline.sql) once. |
 | `make verify` | Run [scripts/verify.sql](scripts/verify.sql) to check source counts, full-row SHA-256 digests, identity sequences, constraints and indexes. |
-| `make psql` | Open a local SQL session inside the container. Exit with `\q`. |
+| `make psql` | Open an administrative SQL session inside the container. Exit with `\q`. |
 | `make test` | Start the database if needed and run pytest in a separate Docker image against the local socket. |
 | `make eval` | Run the offline scripted evaluations, cutoff checks and evidence ablations. |
 | `make logs` | Follow the last 100 lines and new output from both services. |
@@ -218,7 +218,7 @@ historical observations. No evaluation command launches hosted inference.
 - [GET /health](http://localhost:8010/health) returns HTTP 200 while the API is running, including during database outages.
 - [GET /ready](http://localhost:8010/ready) executes `SELECT 1`. A successful query returns HTTP 200. Database errors and timeouts return HTTP 503 with `{"detail":"Database unavailable"}`.
 
-The API runs as a non-root user and binds to host loopback on port 8010. PostgreSQL has networking disabled. Only its Unix socket directory is shared with the API. The pool uses the existing local database role and sets transactions to read-only by default. This is a local development setup. The role itself still has its original privileges.
+The API runs as a non-root user and binds to host loopback on port 8010. PostgreSQL has networking disabled. Only its Unix socket directory is shared with the API. The API uses `plantrace_reader` with SELECT on the nine tables. Only the test fixture role also gets temporary views. Socket peer checks restrict administrative access to the database container's `postgres` user and fixture access to the test user. Use `make start` once after upgrading an existing volume to install [the roles](scripts/roles.sql) without reloading data.
 
 [Settings](app/config.py) reads the API container's environment. The default pool opens connections on demand, up to four. `PLANTRACE_POOL_SIZE` and `PLANTRACE_READY_TIMEOUT` control the limit and the probe deadline in seconds (default 2). `PLANTRACE_DB_SOCKET`, `PLANTRACE_DB_NAME` and `PLANTRACE_DB_USER` select the local connection.
 

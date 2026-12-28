@@ -11,7 +11,7 @@ class Settings(BaseSettings):
 
     db_socket: str = "/var/run/postgresql"
     db_name: str = "plantrace"
-    db_user: str = "plantrace"
+    db_user: str = "plantrace_reader"
     pool_size: PositiveInt = 4
     ready_timeout: PositiveFloat = 2.0
     openai_model: str = "gpt-5.4-mini"
