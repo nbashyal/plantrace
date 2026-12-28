@@ -1,0 +1,8 @@
+services:
+  api:
+    secrets:
+      - github_token
+
+secrets:
+  github_token:
+    file: "${PLANTRACE_GITHUB_TOKEN_FILE:?Set the path to a public read-only token file}"

@@ -2,7 +2,7 @@ PROJECT = plantrace-baseline
 COMPOSE = docker compose -p $(PROJECT) -f compose.yaml
 PSQL = psql -X -v ON_ERROR_STOP=1 -U plantrace -d plantrace
 
-.PHONY: start stop verify psql test logs investigate test-image eval eval-saved hosted
+.PHONY: start stop verify psql test logs investigate test-image eval eval-saved hosted blockers
 
 start:
 	$(COMPOSE) up -d --build --wait --wait-timeout 90
@@ -33,6 +33,11 @@ eval eval-saved: test-image
 
 logs:
 	$(COMPOSE) logs --tail 100 -f
+
+blockers:
+	@curl -q --silent --show-error --fail-with-body --noproxy '*' --get \
+		--data-urlencode "month=$$MONTH" http://127.0.0.1:8010/blockers/live
+	@echo
 
 investigate:
 	$(COMPOSE) up -d --wait db

@@ -15,8 +15,37 @@ Dates include the selected day in UTC. The frozen dataset’s latest GitHub revi
 | `make eval` | Run the offline scripted evaluations, cutoff checks and evidence ablations. |
 | `make logs` | Follow the last 100 lines and new output from both services. |
 | `make stop` | Stop both services and retain the database volume. |
+| `make blockers MONTH=2025-10` | Check linked blockers against public GitHub using the running API and curl. |
 | `make hosted` | Enable hosted investigations through `POST /insights` on the local API. |
 | `make investigate` | Opt in to one hosted investigation using the local evidence and the OpenAI Responses API. |
+
+## Reassess historical blockers
+
+After `make start`, run `make blockers MONTH=2025-10` or request
+`GET /blockers/live?month=2025-10`. No credentials or AI calls are required.
+The endpoint checks current GitHub issue and pull request states for links on
+explicitly blocked plan rows, including deferred work. Review closed items with
+their owners before carrying a blocker forward. Closure alone cannot establish
+delivery, deployment or resolution of a dependency.
+
+Match each observation's `linked_targets` to `targets` by owner, repository and
+number. The closed fraction divides closed items by successfully checked distinct
+items and is null without verified states. Partial results and empty plans return
+200. Missing months return 404 and invalid parameters return 422. If every lookup
+fails, inspect the target reasons in the 502 response (503 for rate limits, 504
+for timeouts). Missing planning data or a database outage can also return 503.
+
+Only this endpoint contacts GitHub. It checks the first five distinct items in
+plan order, with four concurrent requests per process and no retries. The frozen
+plans have at most four linked blockers per month. Successful results keep their
+original timestamps for five minutes in a 64-entry process-local cache. Repeated
+requests can therefore show slightly older states. Nothing is written to the
+database or used by historical investigations.
+
+For optional authentication, set `PLANTRACE_GITHUB_TOKEN_FILE` to a file outside
+the repository containing a read-only, public-repositories-only GitHub token.
+Run `docker compose -f compose.yaml -f compose.github.yaml up -d --build --wait`
+to mount it as a secret for the API only. Return to anonymous access with `make start`.
 
 ## Optional hosted insights
 
