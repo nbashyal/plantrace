@@ -1,6 +1,6 @@
 # PlanTrace
 
-Run `make start` from this directory with Make and Docker Compose v2 or later. Open the [engineering review dashboard](http://localhost:8010/), [Swagger UI](http://localhost:8010/docs) or [the OpenAPI schema](http://localhost:8010/openapi.json). Docker builds the React and TypeScript dashboard with Node 24, serves it from the Python 3.12 API and runs PostgreSQL 16. The first build needs access to the base images, npm and Python packages. No host Node, Python or FlowLens installation is required.
+Run `make start` from this directory with GNU Make and Docker Compose v2 or later. Open the [engineering review dashboard](http://localhost:8010/), [Swagger UI](http://localhost:8010/docs) or [the OpenAPI schema](http://localhost:8010/openapi.json). Docker builds the React and TypeScript dashboard with Node 24, serves it from the Python 3.12 API and runs PostgreSQL 16. The first build needs access to the base images, npm and Python packages. No host Node, Python or FlowLens installation is required.
 
 The dashboard opens on September versus August 2025. Select a metric to inspect its sources or search recurring work items. Demo mode offers a recorded September AI brief alongside the local metrics. **Ask PlanTrace** lets you prepare a question and choose a date. Only **Investigate** in Live AI mode submits a paid request. Changing either dashboard month clears the current review.
 
@@ -11,11 +11,12 @@ Dates include the selected day in UTC. The frozen dataset’s latest GitHub revi
 | `make start` | Build the API and wait for both services to be healthy. An empty `plantrace_baseline` volume loads [data/baseline.sql](data/baseline.sql) once. |
 | `make verify` | Run [scripts/verify.sql](scripts/verify.sql) to check source counts, full-row SHA-256 digests, identity sequences, constraints and indexes. |
 | `make psql` | Open an administrative SQL session inside the container. Exit with `\q`. |
-| `make test` | Start the database if needed and run pytest in a separate Docker image against the local socket. |
+| `make test` | Run pytest and frontend tests in Docker with networking disabled. The dashboard build checks TypeScript and bundles with Vite. |
 | `make eval` | Run the offline scripted evaluations, cutoff checks and evidence ablations. |
 | `make logs` | Follow the last 100 lines and new output from both services. |
 | `make stop` | Stop both services and retain the database volume. |
 | `make blockers MONTH=2025-10` | Check linked blockers against public GitHub using the running API and curl. |
+| `make setup-ai` | Optionally store an OpenAI key using a hidden Bash prompt. |
 | `make hosted` | Enable hosted investigations through `POST /insights` on the local API. |
 | `make investigate` | Opt in to one hosted investigation using the local evidence and the OpenAI Responses API. |
 
@@ -54,8 +55,11 @@ Use `GET /metrics` independently for deterministic counts and rates. Use
 and recommended actions. Normal startup, verification, tests and scripted
 evaluations need no OpenAI credentials. The HTTP tests mock provider traffic.
 
-For hosted HTTP or CLI use, set `PLANTRACE_OPENAI_KEY_FILE` to the absolute path
-of an existing file outside the repository, readable by the non-root API user.
+For hosted HTTP or CLI use, run `make setup-ai` once as your regular user.
+It creates `$HOME/.config/plantrace/openai_api_key` with mode 0600 and refuses
+to overwrite a file. To use an existing key instead, export
+`PLANTRACE_OPENAI_KEY_FILE` with its absolute path outside the repository.
+The hosted API runs with your numeric user ID to read the private file.
 The live Compose overlay sets `PLANTRACE_HOSTED_ENABLED=true` and mounts the
 file as a read-only Docker secret only in the API container. Keep key contents
 out of environment variables and shell arguments. Each investigation sends the
@@ -63,13 +67,11 @@ question, scope, tool history and selected evidence to OpenAI and may incur
 charges. There is no response cache. Keep the unauthenticated API on loopback.
 
 ```sh
-export PLANTRACE_OPENAI_KEY_FILE="$HOME/.config/plantrace/openai_api_key"
-make hosted
+make hosted  # Startup alone never runs inference. Use make start to return to Demo mode.
 ```
 
 Defaults are `gpt-5.4-mini`, unspecified reasoning effort, four tool calls and
-five model decisions. To start with the evaluation candidate instead, use the
-same exported key path and run
+five model decisions. To start with the evaluation candidate instead, run
 
 ```sh
 PLANTRACE_OPENAI_MODEL=gpt-5.4 PLANTRACE_OPENAI_REASONING_EFFORT=low \
@@ -145,7 +147,6 @@ configuration or dependency and restart the hosted API.
 ### One-off CLI investigation
 
 ```sh
-PLANTRACE_OPENAI_KEY_FILE="$HOME/.config/plantrace/openai_api_key" \
 QUESTION='How did completion change between the two months?' \
 MONTH=2025-09 COMPARE_TO=2025-08 CUTOFF=2025-11-26T00:00:00Z \
 make investigate

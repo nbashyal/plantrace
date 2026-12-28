@@ -1,5 +1,7 @@
 services:
   api:
+    # File-backed secrets retain host ownership on Linux.
+    user: "${PLANTRACE_HOST_UID:-10001}:10001"
     environment:
       - PLANTRACE_HOSTED_ENABLED=true
       - PLANTRACE_OPENAI_MODEL
@@ -12,4 +14,4 @@ services:
 
 secrets:
   openai_api_key:
-    file: "${PLANTRACE_OPENAI_KEY_FILE:?Set PLANTRACE_OPENAI_KEY_FILE to the host key file path}"
+    file: "${PLANTRACE_OPENAI_KEY_FILE:-${HOME}/.config/plantrace/openai_api_key}"
